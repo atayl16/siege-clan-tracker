@@ -255,3 +255,24 @@
   font-size: 0.8rem;
   color: #999;
 }
+
+/* Old Stats: a returning member's saved join date and starting XP */
+.ui-old-stats {
+  margin-bottom: 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-orange, #ff9800);
+  border-radius: var(--border-radius-sm, 0.25rem);
+  background-color: rgba(255, 152, 0, 0.08);
+}
+
+.ui-old-stats h4 {
+  margin: 0 0 0.5rem;
+  color: var(--color-orange, #ff9800);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ui-old-stats-text {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+}

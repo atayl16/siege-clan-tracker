@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from "react";
 import { useMembers } from "../hooks/useMembers"; // Updated to use new hook
 import DatePicker from "react-datepicker";
-import { FaSave, FaTimes, FaExclamationTriangle } from "react-icons/fa";
+import { FaSave, FaTimes, FaExclamationTriangle, FaHistory } from "react-icons/fa";
+import { calendarDay, formatDate } from "../utils/dates";
+import { formatNumber } from "../utils/numbers";
+import { fetchMemberBaseline, isFromEarlierMembership } from "../utils/memberBaselines";
 import "react-datepicker/dist/react-datepicker.css";
 import "./MemberEditor.css";
 
@@ -13,6 +16,27 @@ const WOMROLE_OPTIONS = [
   // Fighter roles
   "Mentor", "Prefect", "Leader", "Supervisor", "Superior", "Executive", "Senator", "Monarch", "TzKal"
 ];
+
+/**
+ * The join date to save. The Join Date field holds a calendar day as local
+ * midnight (calendarDay), so the picker shows the same day as the rest of
+ * the site rather than the day before west of the UK. A day the admin left
+ * alone goes back exactly as stored; a changed one is saved as midnight UTC,
+ * the way date fields are stored.
+ */
+function joinDateToSave(picked, stored) {
+  if (!(picked instanceof Date) || Number.isNaN(picked.getTime())) return null;
+  const storedDay = calendarDay(stored);
+  if (
+    storedDay &&
+    storedDay.getFullYear() === picked.getFullYear() &&
+    storedDay.getMonth() === picked.getMonth() &&
+    storedDay.getDate() === picked.getDate()
+  ) {
+    return stored;
+  }
+  return new Date(Date.UTC(picked.getFullYear(), picked.getMonth(), picked.getDate())).toISOString();
+}
 
 export default function MemberEditor({ member, onSave, onCancel }) {
   const [formData, setFormData] = useState({
@@ -32,8 +56,42 @@ export default function MemberEditor({ member, onSave, onCancel }) {
   
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [oldStats, setOldStats] = useState(null);
+  const [oldStatsApplied, setOldStatsApplied] = useState(false);
   const { updateMember, refreshMembers } = useMembers(); // Use the new hook
-  
+
+  // Stats saved when this player last left the clan, offered for a returning
+  // member. Never applied by itself: the admin decides.
+  const womId = member?.wom_id;
+  useEffect(() => {
+    setOldStats(null);
+    setOldStatsApplied(false);
+    if (!womId) return undefined;
+    let cancelled = false;
+    fetchMemberBaseline(womId)
+      .then((baseline) => {
+        if (!cancelled) setOldStats(baseline);
+      })
+      // An extra, not the editor's job: if it fails (the migration not
+      // applied yet, say), the editor works as before without it.
+      .catch((err) => console.warn("Could not load old stats:", err));
+    return () => {
+      cancelled = true;
+    };
+  }, [womId]);
+
+  const showOldStats = Boolean(member && isFromEarlierMembership(oldStats, member.join_date));
+
+  const applyOldStats = () => {
+    setFormData((prev) => ({
+      ...prev,
+      join_date: calendarDay(oldStats.join_date) ?? prev.join_date,
+      first_xp: oldStats.first_xp == null ? prev.first_xp : Number(oldStats.first_xp),
+      first_lvl: oldStats.first_lvl == null ? prev.first_lvl : Number(oldStats.first_lvl),
+    }));
+    setOldStatsApplied(true);
+  };
+
   // Initialize form data when member prop changes
   useEffect(() => {
     if (member) {
@@ -48,7 +106,7 @@ export default function MemberEditor({ member, onSave, onCancel }) {
         first_xp: member.first_xp || 0,
         first_lvl: member.first_lvl || 0,
         siege_score: member.siege_score || 0,
-        join_date: member.join_date ? new Date(member.join_date) : new Date(),
+        join_date: calendarDay(member.join_date) ?? new Date(),
         alt: Boolean(member.alt),
       });
     } else {
@@ -115,6 +173,7 @@ export default function MemberEditor({ member, onSave, onCancel }) {
         current_lvl: Math.floor(Number(formData.current_lvl)) || 0,
         first_xp: Number(formData.first_xp) || 0,
         first_lvl: Math.floor(Number(formData.first_lvl)) || 0,
+        join_date: joinDateToSave(formData.join_date, member?.join_date),
         updated_at: new Date().toISOString(),
       };
   
@@ -181,6 +240,32 @@ export default function MemberEditor({ member, onSave, onCancel }) {
       )}
       
       <form onSubmit={handleSubmit}>
+        {showOldStats && (
+          <section className="ui-old-stats" aria-labelledby="old-stats-heading">
+            <h4 id="old-stats-heading">Old Stats</h4>
+            <p className="ui-old-stats-text">
+              {oldStats.left_date
+                ? `Saved when they left on ${formatDate(oldStats.left_date)}.`
+                : `From the backup of ${formatDate(oldStats.saved_at)}.`}{" "}
+              Joined {formatDate(calendarDay(oldStats.join_date))}, Initial Level{" "}
+              {formatNumber(oldStats.first_lvl)}, Initial XP {formatNumber(oldStats.first_xp)}.
+            </p>
+            {oldStatsApplied ? (
+              <p className="ui-form-hint">Filled in below. Click Update Member to save them.</p>
+            ) : (
+              <>
+                <button type="button" className="ui-button ui-button-secondary" onClick={applyOldStats}>
+                  <FaHistory className="ui-button-icon" />
+                  Use Old Stats
+                </button>
+                <p className="ui-form-hint">
+                  Fills in Join Date, Initial Level and Initial XP. Nothing is saved until you click Update Member.
+                </p>
+              </>
+            )}
+          </section>
+        )}
+
         <div className="ui-form-group">
           <label className="ui-form-label" htmlFor="name">Name:</label>
           <input
