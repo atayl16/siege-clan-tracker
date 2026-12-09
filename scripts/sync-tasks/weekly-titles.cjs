@@ -133,14 +133,16 @@ async function computeStandings({ week, wom, memberIds, titles }) {
 
     if (title.idleWeeks) {
       // Back after a quiet spell: no Overall XP at all in the weeks before.
-      // Someone WOM has no row for in that window is not counted as idle.
-      const before = await wom.gains(
-        'overall',
-        new Date(week.start.getTime() - title.idleWeeks * WEEK_MS),
-        week.start
-      );
+      // Someone WOM has no row for in that window is not counted as idle, nor
+      // is someone it only started tracking during it: it cannot say what they
+      // did before that. A name change WOM has not approved yet looks like
+      // this, because WOM tracks the new name as a brand-new player.
+      const quietFrom = new Date(week.start.getTime() - title.idleWeeks * WEEK_MS);
+      const before = await wom.gains('overall', quietFrom, week.start);
       const idle = new Set(
-        before.filter((r) => (r?.data?.gained ?? 0) === 0).map((r) => Number(r.player.id))
+        before
+          .filter((r) => (r?.data?.gained ?? 0) === 0 && Date.parse(r.player.registeredAt) <= quietFrom.getTime())
+          .map((r) => Number(r.player.id))
       );
       rows = rows.filter((r) => idle.has(r.womId));
     }

@@ -10,7 +10,10 @@ const W16 = '2026-11-16T19:00:00.000Z';
 const W23 = '2026-11-23T19:00:00.000Z';
 const quiet = () => {};
 
-const gain = (id, gained, name = `p${id}`) => ({ player: { id, username: name.toLowerCase(), displayName: name }, data: { gained } });
+const gain = (id, gained, name = `p${id}`, registeredAt = '2024-01-01T00:00:00.000Z') => ({
+  player: { id, username: name.toLowerCase(), displayName: name, registeredAt },
+  data: { gained },
+});
 
 /**
  * WOM stand-in: data[metric] is the rows for any window, except "overall"
@@ -117,6 +120,29 @@ describe('runWeeklyTitles', () => {
     expect(resurrected.map((a) => [a.wom_id, a.placement])).toEqual([
       [1, 1],
       [2, 2],
+    ]);
+  });
+
+  it('does not count someone WOM only started tracking during the quiet weeks for The Resurrected', async () => {
+    // A name change WOM has not approved: the new name is a brand-new player
+    // with no XP gained before this week, though the member played daily.
+    const supabase = fakeSupabase({ memberIds: [1, 2, 3] });
+    const quietFrom = new Date(Date.parse(W9) - 4 * W).toISOString();
+    const fetchGains = fakeWom({
+      overall: [gain(1, 900000), gain(2, 300000), gain(3, 150000)],
+      overallBefore: [
+        gain(1, 0, 'NewName', '2026-11-09T12:00:00.000Z'),
+        gain(2, 0, 'BackAgain'),
+        gain(3, 0, 'JustInTime', quietFrom),
+      ],
+    });
+
+    await runWeeklyTitles({ supabase, fetchGains, fetchBosses: async () => [], now: NOW, log: quiet, gapMs: 0 });
+
+    const resurrected = awardCall(supabase, W9).p_awards.filter((a) => a.title === 'resurrected');
+    expect(resurrected.map((a) => [a.wom_id, a.placement])).toEqual([
+      [2, 1],
+      [3, 2],
     ]);
   });
 
