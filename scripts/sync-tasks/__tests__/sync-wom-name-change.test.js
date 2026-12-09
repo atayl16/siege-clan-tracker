@@ -216,6 +216,20 @@ describe('once WOM approves it', () => {
     expect(find(OLD).notes.match(/new note/g)).toHaveLength(1);
   });
 
+  it('copies only what people wrote, and once, when the notes also have the sync\'s own lines', async () => {
+    const left = 'Automatically marked inactive - no longer in WOM group as of 2026-12-01T00:00:00.000Z';
+    find(NEW).notes = `new note\n${left}\nRejoined 2026-12-02, previously left 2026-12-01`;
+    failDelete = true;
+    for (let run = 0; run < 3; run++) await sync();
+    expect(find(OLD).notes).toBe('Previous notes from New_Name: new note\nRejoined 2026-12-14, previously left 2026-12-06');
+  });
+
+  it('copies no notes when the sync wrote them all', async () => {
+    find(NEW).notes = 'Rejoined 2026-12-02, previously left 2026-12-01';
+    await sync();
+    expect(find(OLD).notes).toBe('Rejoined 2026-12-14, previously left 2026-12-06');
+  });
+
   it('keeps the duplicate when its data could not be copied', async () => {
     failWrite = 'members';
     await sync();
@@ -286,6 +300,24 @@ describe('once WOM approves it', () => {
       linked.player_claims = [claim('b', 'me', NEW)];
       expect((await sync()).errors).toBe(0);
       expect(linked.player_claims).toEqual([claim('b', 'me', OLD)]);
+    });
+
+    it('keeps a claim made the old way on the duplicate', async () => {
+      find(NEW).claimed_by = 'me';
+      expect((await sync()).errors).toBe(0);
+      expect(find(NEW)).toBeUndefined();
+      expect(find(OLD).claimed_by).toBe('me');
+    });
+
+    it.each([
+      ['also the old way', () => (find(OLD).claimed_by = 'them')],
+      ['the new way', () => linked.player_claims.push(claim('a', 'them', OLD))],
+    ])('joins nothing when the duplicate was claimed the old way and the kept record by someone else, %s', async (_, claimKept) => {
+      find(NEW).claimed_by = 'me';
+      claimKept();
+      expect((await sync()).errors).toBe(1);
+      expect(find(NEW).claimed_by).toBe('me');
+      expect(find(OLD).claimed_by).not.toBe('me');
     });
 
     it('still refreshes everyone else while the two records wait for staff', async () => {

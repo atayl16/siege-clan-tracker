@@ -135,20 +135,23 @@ async function moveClaim(db, fromId, toId) {
   if (readError) throw new Error(readError.message);
 
   // Claims made the old way are in members.claimed_by (see get_user_claims).
-  const { data: keptMember, error: memberError } = await db
+  const { data: members, error: memberError } = await db
     .from('members')
-    .select('claimed_by')
-    .eq('wom_id', toId)
-    .single();
+    .select('wom_id, claimed_by')
+    .in('wom_id', [fromId, toId]);
   if (memberError) throw new Error(memberError.message);
 
-  const moving = claims.filter(c => Number(c.wom_id) === Number(fromId));
-  const kept = claims.filter(c => Number(c.wom_id) === Number(toId));
-  const owners = kept.map(c => c.user_id);
-  if (keptMember.claimed_by) owners.push(keptMember.claimed_by);
-  if (moving.some(m => owners.some(owner => owner !== m.user_id))) return false;
+  const claimsOn = id => claims.filter(c => Number(c.wom_id) === Number(id)).map(c => c.user_id);
+  const oldClaimOn = id => members.find(m => Number(m.wom_id) === Number(id))?.claimed_by ?? null;
+  const ownersOf = id => [...claimsOn(id), oldClaimOn(id)].filter(Boolean);
+  const keptOwners = ownersOf(toId);
+  if (ownersOf(fromId).some(user => keptOwners.some(owner => owner !== user))) return false;
 
-  if (kept.length > 0) {
+  if (oldClaimOn(fromId) && !oldClaimOn(toId)) {
+    const { error } = await db.from('members').update({ claimed_by: oldClaimOn(fromId) }).eq('wom_id', toId);
+    if (error) throw new Error(`claimed_by: ${error.message}`);
+  }
+  if (claimsOn(toId).length > 0) {
     // The same person claimed both, so the second claim is not needed.
     const { error } = await db.from('player_claims').delete().eq('wom_id', fromId);
     if (error) throw new Error(error.message);
@@ -165,6 +168,11 @@ const AUTO_NOTES = [
   /^Automatically marked inactive - no longer in WOM group as of \S+$/,
   /^Rejoined \d{4}-\d{2}-\d{2}, previously left \S+$/,
 ];
+
+/** A member's notes without the sync's own lines. */
+function writtenNotes(notes) {
+  return (notes ?? '').split('\n').filter(l => !AUTO_NOTES.some(pattern => pattern.test(l))).join('\n').trim();
+}
 
 /**
  * A member's notes with one of the sync's own lines added at the end. It
@@ -569,9 +577,12 @@ async function syncWomMembers() {
             mergeData.name_history = combinedHistory;
           }
           
-          // Apply any noteworthy notes, unless an earlier run already did
-          const oldNotes = `Previous notes from ${oldRecord.name}: ${oldRecord.notes}`;
-          if (oldRecord.notes && oldRecord.notes.trim() && !newRecord.notes?.includes(oldNotes)) {
+          // Copy what people wrote in the notes, unless an earlier run already
+          // did. Not the sync's own lines: withAutoNote replaces those, and
+          // the copy would no longer be recognised.
+          const written = writtenNotes(oldRecord.notes);
+          const oldNotes = `Previous notes from ${oldRecord.name}: ${written}`;
+          if (written && !newRecord.notes?.includes(oldNotes)) {
             mergeData.notes = (newRecord.notes ? newRecord.notes + "\n\n" : "") + oldNotes;
           }
           
