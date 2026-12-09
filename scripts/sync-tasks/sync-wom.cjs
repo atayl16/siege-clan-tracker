@@ -65,6 +65,60 @@ function departedToRemove(existingMembers, womIdsMap, now = new Date()) {
   );
 }
 
+/** A name the way WOM compares them: lower case, with _ and - read as spaces. */
+function womUsername(name) {
+  return String(name ?? '').trim().toLowerCase().replace(/[-_\s]/g, ' ');
+}
+
+/**
+ * A name change WOM has not decided on yet, from this former member to someone
+ * in the group now. Until WOM approves it, the new name is a separate player
+ * with a new ID, so a member who only changed their name looks like one who
+ * left and one who joined. Deleting the old row would lose their Siege Score,
+ * claim and goals; on approval WOM goes back to the old ID, and the rejoin
+ * step brings the old row back.
+ *
+ * @param {{ wom_id: number }} member
+ * @param {Array<{ playerId: number, newName: string, status: string }>} nameChanges
+ * @param {Map<string, object>} womNamesMap current group members by WOM username
+ * @returns {object|null}
+ */
+function pendingRenameInGroup(member, nameChanges, womNamesMap) {
+  return nameChanges.find(c =>
+    c.status === 'pending' &&
+    Number(c.playerId) === Number(member.wom_id) &&
+    womNamesMap.has(womUsername(c.newName))
+  ) ?? null;
+}
+
+/**
+ * Add a merged record's Siege Score to the record that was kept. Only writes
+ * over the score it read, and tries again if an award or an admin changed it
+ * in between.
+ *
+ * @returns {Promise<number>} the new score. Throws if it could not be written.
+ */
+async function addSiegeScore(db, womId, points) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data: row, error: readError } = await db
+      .from('members')
+      .select('siege_score')
+      .eq('wom_id', womId)
+      .single();
+    if (readError) throw new Error(readError.message);
+
+    const newScore = (row.siege_score ?? 0) + points;
+    const update = db.from('members').update({ siege_score: newScore }).eq('wom_id', womId);
+    const { data: written, error: writeError } = await (row.siege_score === null
+      ? update.is('siege_score', null)
+      : update.eq('siege_score', row.siege_score)
+    ).select('wom_id');
+    if (writeError) throw new Error(writeError.message);
+    if (written.length > 0) return newScore;
+  }
+  throw new Error('the score kept changing');
+}
+
 /**
  * Whether the group WOM returned looks whole. A short or empty list from an
  * API fault would otherwise mark most of the clan as left, and could get a
@@ -397,14 +451,16 @@ async function syncWomMembers() {
       
       // Look for a possible name match in current WOM members
       let nameMatch = null;
+      let exactNameMatch = false;
       let possibleMatches = [];
       
       if (member.name) {
-        const lowerName = member.name.toLowerCase();
+        const lowerName = womUsername(member.name);
         
         // Check for exact name match
         if (womNamesMap.has(lowerName)) {
           nameMatch = womNamesMap.get(lowerName);
+          exactNameMatch = true;
           console.log(`Found exact name match for "${memberName}": WOM ID ${nameMatch.wom_id}`);
         } else {
           // Look for similar names
@@ -519,10 +575,11 @@ async function syncWomMembers() {
           }
           
           // Delete the old record since we've merged its data to the new one
-          const { error: deleteError } = await supabase
+          const { data: deletedRows, error: deleteError } = await supabase
             .from('members')
             .delete()
-            .eq('wom_id', oldRecord.wom_id);
+            .eq('wom_id', oldRecord.wom_id)
+            .select('siege_score');
           
           if (deleteError) {
             console.error(`Error deleting old record "${oldRecord.name}":`, deleteError);
@@ -530,6 +587,21 @@ async function syncWomMembers() {
           } else {
             console.log(`Successfully deleted old record "${oldRecord.name}" after merging`);
             nameUpdatesCount++;
+
+            // Points follow the player. Only on an exact name match: a similar
+            // name can be someone else's. And only once the old record is gone:
+            // if its delete fails, the next run merges again, and points added
+            // first would be added twice.
+            const points = deletedRows?.[0]?.siege_score ?? 0;
+            if (points !== 0 && exactNameMatch) {
+              try {
+                const newScore = await addSiegeScore(supabase, newRecord.wom_id, points);
+                console.log(`Moved ${points} Siege Score to ${newRecord.wom_id} (now ${newScore})`);
+              } catch (scoreError) {
+                console.error(`Could not move ${points} Siege Score from ${oldRecord.wom_id} to ${newRecord.wom_id}; add them by hand:`, scoreError);
+                errorCount++;
+              }
+            }
           }
         }
         else {
@@ -666,6 +738,24 @@ async function syncWomMembers() {
     // fail the same way, and the next run tries again.
     for (const member of departedMembers) {
       const memberName = member.name || member.wom_name || `ID ${member.wom_id}`;
+
+      // Keep anyone whose name change is waiting on WOM (see
+      // pendingRenameInGroup). If WOM cannot say, delete nobody this run.
+      try {
+        const query = new URLSearchParams({ username: member.wom_name || member.name || '', status: 'pending', limit: '20' });
+        const nameChanges = await fetchWithRetry(`${WOM_API_BASE}/names?${query}`);
+        if (!Array.isArray(nameChanges)) throw new Error('WOM name changes response was not a list');
+        const rename = pendingRenameInGroup(member, nameChanges, womNamesMap);
+        if (rename) {
+          console.log(`Kept former member "${memberName}": name change #${rename.id} to "${rename.newName}" is waiting on WOM`);
+          continue;
+        }
+      } catch (renameError) {
+        console.error(`Could not check name changes for former member "${memberName}"; they and the rest wait for the next run:`, renameError);
+        errorCount++;
+        break;
+      }
+
       const { data: removed, error: removeError } = await supabase
         .rpc('remove_departed_member', { p_wom_id: member.wom_id });
 
@@ -846,4 +936,12 @@ if (require.main === module) {
 }
 
 // Export the function for potential reuse in other scripts
-module.exports = { syncWomMembers, rankChanges, departedToRemove, groupLooksComplete, DEPARTED_GRACE_DAYS };
+module.exports = {
+  syncWomMembers,
+  rankChanges,
+  departedToRemove,
+  pendingRenameInGroup,
+  addSiegeScore,
+  groupLooksComplete,
+  DEPARTED_GRACE_DAYS,
+};
