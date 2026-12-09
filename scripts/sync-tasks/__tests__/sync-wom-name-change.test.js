@@ -17,9 +17,11 @@ const DAY = 24 * 60 * 60 * 1000;
 const daysAgo = (n) => new Date(Date.now() - n * DAY).toISOString();
 
 let rows; // the members table
+let linked; // the tables whose rows point at a member
 let group; // [wom_id, username] pairs
 let nameChanges; // what WOM's /names returns, or an Error
 let failDelete;
+let failWrite; // a table whose updates fail
 let beforeScoreWrite; // runs once, just before a score is written
 
 /** Enough of the Supabase query builder for the calls sync-wom makes. */
@@ -35,13 +37,23 @@ function query(table) {
       beforeScoreWrite = null;
       change();
     }
-    const hits = rows.filter((r) => filters.every(([col, value]) => r[col] === value));
+    const all = table === 'members' ? rows : linked[table];
+    const hits = all.filter((r) => filters.every(([col, value]) => [value].flat().includes(r[col])));
+    if (action === 'update' && failWrite === table) return { data: null, error: { message: 'write failed' } };
     if (action === 'delete') {
-      if (failDelete) return { data: null, error: { message: 'still referenced by player_claims' } };
-      rows = rows.filter((r) => !hits.includes(r));
+      const isLinked = (r) => Object.values(linked).some((t) => t.some((l) => l.wom_id === r.wom_id));
+      if (table === 'members' && (failDelete || hits.some(isLinked))) {
+        return { data: null, error: { message: 'still referenced by player_claims' } };
+      }
+      hits.forEach((r) => all.splice(all.indexOf(r), 1));
     }
-    if (action === 'update') hits.forEach((r) => Object.assign(r, values));
-    if (action === 'insert') rows.push(...values);
+    if (action === 'update') {
+      if (table === 'members' && hits.length && rows.some((r) => r.wom_id === values.wom_id && !hits.includes(r))) {
+        return { data: null, error: { message: 'duplicate key value violates members_pkey' } };
+      }
+      hits.forEach((r) => Object.assign(r, values));
+    }
+    if (action === 'insert') all.push(...values.map((v) => ({ ...v })));
     const data = hits.map((r) => ({ ...r }));
     return { data: single ? data[0] : data, error: null };
   };
@@ -52,6 +64,7 @@ function query(table) {
     single: () => ((single = true), builder),
     eq: (col, value) => (filters.push([col, value]), builder),
     is: (col, value) => (filters.push([col, value]), builder),
+    in: (col, list) => (filters.push([col, list]), builder),
     insert: (v) => ((action = 'insert'), (values = v), builder),
     update: (v) => ((action = 'update'), (values = v), builder),
     upsert: () => builder,
@@ -95,7 +108,7 @@ stub('@supabase/supabase-js', { createClient: () => ({ from: query, rpc }) });
 stub('node-fetch', womFetch);
 process.env.WOM_GROUP_ID = '1';
 delete process.env.WOM_VERIFICATION_CODE;
-const { syncWomMembers, pendingRenameInGroup, addSiegeScore } = require('../sync-wom.cjs');
+const { syncWomMembers, pendingRenameInGroup, addSiegeScore, withAutoNote } = require('../sync-wom.cjs');
 
 const row = (wom_id, name, over = {}) => ({
   wom_id, name, wom_name: name, active: true, left_date: null, womrole: 'ruby', siege_score: 0,
@@ -115,6 +128,8 @@ beforeEach(() => {
   for (const method of ['log', 'warn', 'error']) vi.spyOn(console, method).mockImplementation(() => {});
   rpc.mockClear();
   failDelete = false;
+  failWrite = null;
+  linked = { player_claims: [], claim_codes: [], claim_requests: [], user_goals: [] };
   beforeScoreWrite = null;
   nameChanges = [pending()];
   group = [[NEW, 'new name'], [1, 'someone else']];
@@ -184,6 +199,138 @@ describe('once WOM approves it', () => {
     await sync();
     expect(find(OLD).siege_score).toBe(550);
   });
+
+  it('keeps the notes and past names from both records', async () => {
+    Object.assign(find(OLD), { notes: 'old note', name_history: null });
+    Object.assign(find(NEW), { notes: 'new note', name_history: ['earlier name'] });
+    await sync();
+    expect(find(OLD).notes).toContain('old note');
+    expect(find(OLD).notes).toContain('Previous notes from New_Name: new note');
+    expect(find(OLD).name_history).toEqual(expect.arrayContaining(['old name', 'earlier name']));
+  });
+
+  it('copies the notes once, however often the delete fails', async () => {
+    find(NEW).notes = 'new note';
+    failDelete = true;
+    for (let run = 0; run < 3; run++) await sync();
+    expect(find(OLD).notes.match(/new note/g)).toHaveLength(1);
+  });
+
+  it('keeps the duplicate when its data could not be copied', async () => {
+    failWrite = 'members';
+    await sync();
+    expect(find(NEW)).toBeDefined();
+  });
+
+  it('joins the records in one run when the old one had already been deleted', async () => {
+    rows = rows.filter((r) => r.wom_id !== OLD);
+    linked.player_claims = [{ id: 'a', user_id: 'me', wom_id: NEW }];
+    const result = await sync();
+    expect(result.errors).toBe(0);
+    expect(find(NEW)).toBeUndefined();
+    expect(find(OLD)).toMatchObject({ name: 'new name', active: true, siege_score: 100 });
+    expect(linked.player_claims).toEqual([{ id: 'a', user_id: 'me', wom_id: OLD }]);
+  });
+
+  describe('and the duplicate was claimed', () => {
+    const claim = (id, user_id, wom_id) => ({ id, user_id, wom_id });
+
+    it('moves the claim, with its code, requests and goals, to the record that is kept', async () => {
+      linked = {
+        player_claims: [claim('a', 'me', NEW)],
+        claim_codes: [{ id: 'b', wom_id: NEW }],
+        claim_requests: [{ id: 'c', wom_id: NEW }],
+        user_goals: [{ id: 'd', wom_id: NEW }, { id: 'e', wom_id: 1 }],
+      };
+      const result = await sync();
+      expect(result.errors).toBe(0);
+      expect(find(NEW)).toBeUndefined();
+      expect(find(OLD)).toMatchObject({ active: true, siege_score: 550 });
+      expect(linked).toEqual({
+        player_claims: [claim('a', 'me', OLD)],
+        claim_codes: [{ id: 'b', wom_id: OLD }],
+        claim_requests: [{ id: 'c', wom_id: OLD }],
+        user_goals: [{ id: 'd', wom_id: OLD }, { id: 'e', wom_id: 1 }],
+      });
+    });
+
+    it('drops the second claim when the same person claimed both', async () => {
+      linked.player_claims = [claim('a', 'me', OLD), claim('b', 'me', NEW)];
+      await sync();
+      expect(linked.player_claims).toEqual([claim('a', 'me', OLD)]);
+      expect(find(NEW)).toBeUndefined();
+    });
+
+    it('joins nothing when two different people claimed them', async () => {
+      find(NEW).notes = 'new note';
+      linked.player_claims = [claim('a', 'me', OLD), claim('b', 'them', NEW)];
+      const claims = structuredClone(linked.player_claims);
+      const duplicate = { ...find(NEW) };
+      for (let run = 0; run < 2; run++) expect((await sync()).errors).toBe(1);
+      expect(linked.player_claims).toEqual(claims);
+      expect(find(NEW)).toEqual(duplicate);
+      expect(find(OLD)).toMatchObject({ active: true, siege_score: 450 });
+      expect(find(OLD).notes).not.toContain('new note');
+    });
+
+    it('joins nothing when someone else claimed the kept record the old way', async () => {
+      find(OLD).claimed_by = 'me';
+      linked.player_claims = [claim('b', 'them', NEW)];
+      expect((await sync()).errors).toBe(1);
+      expect(linked.player_claims).toEqual([claim('b', 'them', NEW)]);
+      expect(find(NEW)).toBeDefined();
+    });
+
+    it('moves the claim when the same person claimed the kept record the old way', async () => {
+      find(OLD).claimed_by = 'me';
+      linked.player_claims = [claim('b', 'me', NEW)];
+      expect((await sync()).errors).toBe(0);
+      expect(linked.player_claims).toEqual([claim('b', 'me', OLD)]);
+    });
+
+    it('still refreshes everyone else while the two records wait for staff', async () => {
+      linked.player_claims = [claim('a', 'me', OLD), claim('b', 'them', NEW)];
+      await sync(); // the old record comes back
+      womFetch.mockClear();
+      for (let hour = 0; hour < 4; hour++) {
+        await sync();
+        vi.setSystemTime(Date.now() + DAY / 24);
+      }
+      const refreshed = womFetch.mock.calls.map(([url]) => url).filter((url) => url.includes('/players/id/'));
+      expect(refreshed.map((url) => Number(url.split('/').pop())).sort()).toEqual([1, OLD]);
+    });
+
+    it('joins nothing until the claim can be moved', async () => {
+      linked.player_claims = [claim('a', 'me', NEW)];
+      failWrite = 'player_claims';
+      expect((await sync()).errors).toBe(1);
+      expect(find(NEW)).toBeDefined();
+      expect(find(OLD).siege_score).toBe(450);
+
+      failWrite = null;
+      expect((await sync()).errors).toBe(0);
+      expect(find(OLD).siege_score).toBe(550);
+    });
+  });
+});
+
+it('keeps a member\'s notes when they leave and come back, without repeating its own', async () => {
+  nameChanges = [];
+  rows = [row(1, 'someone else'), row(2, 'comes and goes', { notes: 'first line\nsecond line' })];
+  for (let round = 0; round < 3; round++) {
+    group = [[1, 'someone else']];
+    await sync();
+    expect(find(2).notes).toMatch(/^first line\nsecond line\n/);
+    expect(find(2).notes.match(/Automatically marked inactive/g)).toHaveLength(1);
+
+    vi.setSystemTime(Date.now() + DAY);
+    group.push([2, 'comes and goes']);
+    await sync();
+    expect(find(2)).toMatchObject({ active: true, left_date: null });
+    expect(find(2).notes.match(/Rejoined/g)).toHaveLength(1);
+    vi.setSystemTime(Date.now() + DAY);
+  }
+  expect(find(2).notes.split('\n')).toHaveLength(4);
 });
 
 describe('someone who leaves while a member with a similar name stays', () => {
@@ -276,6 +423,19 @@ describe('pendingRenameInGroup', () => {
     ['to a name that is not in the group', { newName: 'Elsewhere' }],
   ])('ignores a change that is %s', (_, over) => {
     expect(pendingRenameInGroup({ wom_id: OLD }, [pending(over)], inGroup)).toBeNull();
+  });
+});
+
+describe('withAutoNote', () => {
+  it.each([null, '', '  '])('is only the automatic line when the notes were %j', (notes) => {
+    expect(withAutoNote(notes, 'Rejoined 2026-12-14, previously left 2026-12-10')).toBe('Rejoined 2026-12-14, previously left 2026-12-10');
+  });
+
+  it('only replaces the sync\'s own lines', () => {
+    const notes = 'Rejoined after a break, ask them about events\n\nRejoined 2026-12-01, previously left 2026-11-30';
+    expect(withAutoNote(notes, 'Rejoined 2026-12-14, previously left 2026-12-10')).toBe(
+      'Rejoined after a break, ask them about events\n\nRejoined 2026-12-14, previously left 2026-12-10'
+    );
   });
 });
 
