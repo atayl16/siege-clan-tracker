@@ -449,53 +449,16 @@ async function syncWomMembers() {
     for (const member of missingMembers) {
       const memberName = member.name || member.wom_name || `ID ${member.wom_id}`;
       
-      // Look for a possible name match in current WOM members
-      let nameMatch = null;
-      let exactNameMatch = false;
-      let possibleMatches = [];
-      
-      if (member.name) {
-        const lowerName = womUsername(member.name);
-        
-        // Check for exact name match
-        if (womNamesMap.has(lowerName)) {
-          nameMatch = womNamesMap.get(lowerName);
-          exactNameMatch = true;
-          console.log(`Found exact name match for "${memberName}": WOM ID ${nameMatch.wom_id}`);
-        } else {
-          // Look for similar names
-          for (const womMember of womMembers) {
-            // Check if names are similar enough (case insensitive)
-            if (
-              (womMember.wom_name && member.name && 
-                (womMember.wom_name.toLowerCase().includes(member.name.toLowerCase()) || 
-                 member.name.toLowerCase().includes(womMember.wom_name.toLowerCase()))) ||
-              (womMember.display_name && member.name &&
-                (womMember.display_name.toLowerCase().includes(member.name.toLowerCase()) || 
-                 member.name.toLowerCase().includes(womMember.display_name.toLowerCase())))
-            ) {
-              possibleMatches.push(womMember);
-            }
-          }
-          
-          // If we have exactly one possible match, use it
-          if (possibleMatches.length === 1) {
-            nameMatch = possibleMatches[0];
-            console.log(`Found likely name match for "${memberName}": ${nameMatch.display_name}`);
-          } else if (possibleMatches.length > 1) {
-            // If multiple matches, try to find best one
-            nameMatch = possibleMatches.find(m => 
-              m.display_name && m.display_name.toLowerCase().includes(member.name.toLowerCase())
-            );
-            
-            if (nameMatch) {
-              console.log(`Selected best match for "${memberName}": ${nameMatch.display_name}`);
-            }
-          }
-        }
-      }
-      
+      // The same player under another ID, or someone who left? Only an exact
+      // name match says it is the same player. When WOM approves a name change
+      // it goes back to the old ID, so the one that goes missing is the
+      // temporary ID, whose row already has the new name. A similar name can be
+      // someone else's, and a change WOM has not approved can still be denied,
+      // so those members are marked as left (see pendingRenameInGroup).
+      const nameMatch = womNamesMap.get(womUsername(member.name));
       if (nameMatch) {
+        console.log(`Found exact name match for "${memberName}": WOM ID ${nameMatch.wom_id}`);
+
         // *** NEW CODE: Check if this WOM ID already exists in our database ***
         const duplicateCheck = existingMembers.find(m => m.wom_id === nameMatch.wom_id);
         
@@ -588,12 +551,11 @@ async function syncWomMembers() {
             console.log(`Successfully deleted old record "${oldRecord.name}" after merging`);
             nameUpdatesCount++;
 
-            // Points follow the player. Only on an exact name match: a similar
-            // name can be someone else's. And only once the old record is gone:
+            // Points follow the player, but only once the old record is gone:
             // if its delete fails, the next run merges again, and points added
             // first would be added twice.
             const points = deletedRows?.[0]?.siege_score ?? 0;
-            if (points !== 0 && exactNameMatch) {
+            if (points !== 0) {
               try {
                 const newScore = await addSiegeScore(supabase, newRecord.wom_id, points);
                 console.log(`Moved ${points} Siege Score to ${newRecord.wom_id} (now ${newScore})`);

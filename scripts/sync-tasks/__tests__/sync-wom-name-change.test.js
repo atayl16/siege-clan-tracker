@@ -41,6 +41,7 @@ function query(table) {
       rows = rows.filter((r) => !hits.includes(r));
     }
     if (action === 'update') hits.forEach((r) => Object.assign(r, values));
+    if (action === 'insert') rows.push(...values);
     const data = hits.map((r) => ({ ...r }));
     return { data: single ? data[0] : data, error: null };
   };
@@ -51,6 +52,7 @@ function query(table) {
     single: () => ((single = true), builder),
     eq: (col, value) => (filters.push([col, value]), builder),
     is: (col, value) => (filters.push([col, value]), builder),
+    insert: (v) => ((action = 'insert'), (values = v), builder),
     update: (v) => ((action = 'update'), (values = v), builder),
     upsert: () => builder,
     delete: () => ((action = 'delete'), builder),
@@ -184,11 +186,81 @@ describe('once WOM approves it', () => {
   });
 });
 
-it('does not give a leaver\'s points to someone whose name only looks similar', async () => {
-  group = [[1, 'bobby tables']];
-  rows = [row(1, 'bobby tables', { siege_score: 20 }), row(2, 'bobby', { siege_score: 300 })];
+describe('someone who leaves while a member with a similar name stays', () => {
+  const STAYS = 1;
+  const LEAVES = 2;
+  const setUp = (leaver, ...others) => {
+    nameChanges = [];
+    group = others.map((name, i) => [STAYS + i * 10, name]);
+    rows = [
+      ...group.map(([id, name]) => row(id, name, { siege_score: 20, join_date: daysAgo(30), first_xp: 4000, first_lvl: 40 })),
+      row(LEAVES, leaver, { siege_score: 300, name_history: ['older name'], notes: 'a note' }),
+    ];
+  };
+  const expectLeft = () =>
+    expect(find(LEAVES)).toMatchObject({
+      active: false, left_date: expect.stringMatching(/^2026-12-14T/), siege_score: 300, name_history: ['older name'], first_xp: 1000,
+    });
+
+  it.each([
+    ['is part of theirs', 'bobby', ['bobby tables']],
+    ['contains theirs', 'bobby tables', ['bobby']],
+    ['is like several others', 'bobby', ['bobby tables', 'iron bobby']],
+  ])('marks them as left and changes nobody else when their name %s', async (_, leaver, others) => {
+    setUp(leaver, ...others);
+    const before = structuredClone(rows.filter((r) => r.wom_id !== LEAVES));
+    const result = await sync();
+    expectLeft();
+    expect(rows.filter((r) => r.wom_id !== LEAVES)).toEqual(before);
+    expect(result).toMatchObject({ deactivated: 1, nameUpdates: 0, errors: 0 });
+  });
+
+  it('does not hand their record to a similar name that has just joined', async () => {
+    setUp('bobby', 'someone else');
+    group.push([3, 'bobby tables']);
+    await sync();
+    expectLeft();
+    expect(find(3)).toMatchObject({ name: 'bobby tables', siege_score: 0, name_history: [] });
+  });
+
+  it('keeps their record for 7 days, then removes it the usual way', async () => {
+    setUp('bobby', 'bobby tables');
+    await sync();
+    vi.setSystemTime(Date.now() + 6 * DAY);
+    await sync();
+    expect(find(LEAVES)).toBeDefined();
+    expect(rpc).not.toHaveBeenCalled();
+
+    vi.setSystemTime(Date.now() + 2 * DAY);
+    await sync();
+    expect(rpc.mock.calls).toEqual([['remove_departed_member', { p_wom_id: LEAVES }]]);
+  });
+
+  it('raises no error for a leaver whose claim blocks a delete', async () => {
+    setUp('bobby', 'bobby tables');
+    failDelete = true;
+    expect((await sync()).errors).toBe(0);
+    expect((await sync()).errors).toBe(0);
+    expect(find(LEAVES)).toMatchObject({ active: false, siege_score: 300 });
+  });
+});
+
+it('keeps one record through a name change to a similar name, from leaving to approval', async () => {
+  group = [[NEW, 'old name 2'], [1, 'someone else']];
+  nameChanges = [pending({ newName: 'Old Name 2' })];
+  rows = [row(OLD, 'old name', { siege_score: 450 }), row(NEW, 'old name 2', { siege_score: 100 }), row(1, 'someone else')];
   await sync();
-  expect(find(1).siege_score).toBe(20);
+  expect(find(OLD)).toMatchObject({ active: false, siege_score: 450 });
+
+  vi.setSystemTime(Date.now() + 8 * DAY);
+  await sync();
+  expect(find(OLD).siege_score).toBe(450);
+
+  group = [[OLD, 'old name 2'], [1, 'someone else']];
+  nameChanges = [];
+  await sync();
+  expect(find(NEW)).toBeUndefined();
+  expect(find(OLD)).toMatchObject({ name: 'old name 2', active: true, left_date: null, siege_score: 550 });
 });
 
 describe('pendingRenameInGroup', () => {
