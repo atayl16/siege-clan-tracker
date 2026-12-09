@@ -120,6 +120,72 @@ async function addSiegeScore(db, womId, points) {
 }
 
 /**
+ * Point everything tied to a duplicate record at the record that is kept: its
+ * claim, and the claim code, claim requests and goals that go with it. The
+ * database will not delete a member these still point at. Safe to repeat.
+ *
+ * @returns {Promise<boolean>} false, with nothing changed, if two different
+ *   people claimed the two records. Throws if something could not be moved.
+ */
+async function moveClaim(db, fromId, toId) {
+  const { data: claims, error: readError } = await db
+    .from('player_claims')
+    .select('user_id, wom_id')
+    .in('wom_id', [fromId, toId]);
+  if (readError) throw new Error(readError.message);
+
+  // Claims made the old way are in members.claimed_by (see get_user_claims).
+  const { data: members, error: memberError } = await db
+    .from('members')
+    .select('wom_id, claimed_by')
+    .in('wom_id', [fromId, toId]);
+  if (memberError) throw new Error(memberError.message);
+
+  const claimsOn = id => claims.filter(c => Number(c.wom_id) === Number(id)).map(c => c.user_id);
+  const oldClaimOn = id => members.find(m => Number(m.wom_id) === Number(id))?.claimed_by ?? null;
+  const ownersOf = id => [...claimsOn(id), oldClaimOn(id)].filter(Boolean);
+  const keptOwners = ownersOf(toId);
+  if (ownersOf(fromId).some(user => keptOwners.some(owner => owner !== user))) return false;
+
+  if (oldClaimOn(fromId) && !oldClaimOn(toId)) {
+    const { error } = await db.from('members').update({ claimed_by: oldClaimOn(fromId) }).eq('wom_id', toId);
+    if (error) throw new Error(`claimed_by: ${error.message}`);
+  }
+  if (claimsOn(toId).length > 0) {
+    // The same person claimed both, so the second claim is not needed.
+    const { error } = await db.from('player_claims').delete().eq('wom_id', fromId);
+    if (error) throw new Error(error.message);
+  }
+  for (const table of ['player_claims', 'claim_codes', 'claim_requests', 'user_goals']) {
+    const { error } = await db.from(table).update({ wom_id: toId }).eq('wom_id', fromId);
+    if (error) throw new Error(`${table}: ${error.message}`);
+  }
+  return true;
+}
+
+// The lines this sync writes in a member's notes.
+const AUTO_NOTES = [
+  /^Automatically marked inactive - no longer in WOM group as of \S+$/,
+  /^Rejoined \d{4}-\d{2}-\d{2}, previously left \S+$/,
+];
+
+/** A member's notes without the sync's own lines. */
+function writtenNotes(notes) {
+  return (notes ?? '').split('\n').filter(l => !AUTO_NOTES.some(pattern => pattern.test(l))).join('\n').trim();
+}
+
+/**
+ * A member's notes with one of the sync's own lines added at the end. It
+ * replaces the last line of the same kind, so the notes do not grow each time
+ * someone leaves and comes back. Everything else is kept.
+ */
+function withAutoNote(notes, line) {
+  if (!notes?.trim()) return line;
+  const kind = AUTO_NOTES.find(pattern => pattern.test(line));
+  return [...notes.split('\n').filter(l => !kind?.test(l)), line].join('\n');
+}
+
+/**
  * Whether the group WOM returned looks whole. A short or empty list from an
  * API fault would otherwise mark most of the clan as left, and could get a
  * member who has just rejoined deleted.
@@ -346,24 +412,6 @@ async function syncWomMembers() {
     const departedMembers = groupComplete ? departedToRemove(existingMembers, womIdsMap) : [];
     console.log(`Found ${departedMembers.length} former members gone ${DEPARTED_GRACE_DAYS}+ days to remove`);
     
-    // Determine which existing members to update in this run
-    // If we have new or missing members, prioritize processing those
-    let membersToUpdate = [];
-    
-    if (newMembers.length > 0 || missingMembers.length > 0) {
-      console.log("Prioritizing new/missing member processing");
-    } else {
-      // Otherwise update a subset of existing members (25% each hour)
-      const activeMembers = existingMembers.filter(m => m.active);
-      const bucketSize = Math.ceil(activeMembers.length / 4);
-      const bucketIndex = currentHour % 4;
-      
-      membersToUpdate = activeMembers
-        .filter((_, index) => Math.floor(index / bucketSize) === bucketIndex)
-      
-      console.log(`Updating subset of members (bucket ${bucketIndex+1}/4): ${membersToUpdate.length} members`);
-    }
-    
     // Track results
     let addedCount = 0;
     let updatedCount = 0;
@@ -374,6 +422,7 @@ async function syncWomMembers() {
     let errorCount = 0;
     
     // Process new members - limit to 10 per run
+    const addedMembers = [];
     if (newMembers.length > 0) {
       console.log(`Processing ${Math.min(10, newMembers.length)} new members`);
       
@@ -433,6 +482,7 @@ async function syncWomMembers() {
             } else {
               console.log(`Added new member ${member.wom_name}`);
               addedCount++;
+              addedMembers.push(newMemberData);
             }
           } catch (err) {
             console.error(`Exception adding new member ${member.wom_name}:`, err);
@@ -446,6 +496,7 @@ async function syncWomMembers() {
     }
     
     // Process missing members (potentially renamed or left)
+    const unmergedIds = new Set(); // duplicates whose claim could not be moved
     for (const member of missingMembers) {
       const memberName = member.name || member.wom_name || `ID ${member.wom_id}`;
       
@@ -459,8 +510,9 @@ async function syncWomMembers() {
       if (nameMatch) {
         console.log(`Found exact name match for "${memberName}": WOM ID ${nameMatch.wom_id}`);
 
-        // *** NEW CODE: Check if this WOM ID already exists in our database ***
-        const duplicateCheck = existingMembers.find(m => m.wom_id === nameMatch.wom_id);
+        // Check if this WOM ID already exists in our database, or was added
+        // earlier in this run
+        const duplicateCheck = [...existingMembers, ...addedMembers].find(m => m.wom_id === nameMatch.wom_id);
         
         if (duplicateCheck) {
           console.log(`Found duplicate record situation: "${memberName}" (ID: ${member.wom_id}) and "${duplicateCheck.name}" (ID: ${duplicateCheck.wom_id})`);
@@ -470,7 +522,23 @@ async function syncWomMembers() {
           const newRecord = duplicateCheck;
           
           console.log(`Merging records for name change: "${oldRecord.name}" → "${newRecord.name}"`);
-          
+
+          // The claim goes first. If it cannot move, the old record cannot be
+          // deleted either, so leave both records as they are.
+          try {
+            if (!await moveClaim(supabase, oldRecord.wom_id, newRecord.wom_id)) {
+              console.error(`Did not merge ${oldRecord.wom_id} into ${newRecord.wom_id}: two different people have claimed them. Remove one claim, and the next run merges them.`);
+              unmergedIds.add(oldRecord.wom_id);
+              errorCount++;
+              continue;
+            }
+          } catch (claimError) {
+            console.error(`Could not move the claim from ${oldRecord.wom_id} to ${newRecord.wom_id}; the next run tries again:`, claimError);
+            unmergedIds.add(oldRecord.wom_id);
+            errorCount++;
+            continue;
+          }
+
           // Merge important data from old record to new record
           const mergeData = {};
           
@@ -489,7 +557,7 @@ async function syncWomMembers() {
           }
           
           // Merge name histories
-          let combinedHistory = newRecord.name_history || [];
+          const combinedHistory = [...(newRecord.name_history || [])];
           
           // Add old name if not in history
           if (oldRecord.name && !combinedHistory.includes(oldRecord.name)) {
@@ -509,10 +577,13 @@ async function syncWomMembers() {
             mergeData.name_history = combinedHistory;
           }
           
-          // Apply any noteworthy notes
-          if (oldRecord.notes && oldRecord.notes.trim()) {
-            mergeData.notes = (newRecord.notes ? newRecord.notes + "\n\n" : "") + 
-                              `Previous notes from ${oldRecord.name}: ${oldRecord.notes}`;
+          // Copy what people wrote in the notes, unless an earlier run already
+          // did. Not the sync's own lines: withAutoNote replaces those, and
+          // the copy would no longer be recognised.
+          const written = writtenNotes(oldRecord.notes);
+          const oldNotes = `Previous notes from ${oldRecord.name}: ${written}`;
+          if (written && !newRecord.notes?.includes(oldNotes)) {
+            mergeData.notes = (newRecord.notes ? newRecord.notes + "\n\n" : "") + oldNotes;
           }
           
           // Add any other fields that should be preserved
@@ -530,11 +601,14 @@ async function syncWomMembers() {
               .eq('wom_id', newRecord.wom_id);
             
             if (mergeError) {
-              console.error(`Error merging data for "${newRecord.name}":`, mergeError);
+              // Keep the old record: its data is nowhere else yet.
+              console.error(`Error merging data for "${newRecord.name}"; the next run tries again:`, mergeError);
               errorCount++;
-            } else {
-              console.log(`Successfully merged data to "${newRecord.name}"`);
+              continue;
             }
+            // The rejoin step below starts from this object.
+            Object.assign(newRecord, mergeData);
+            console.log(`Successfully merged data to "${newRecord.name}"`);
           }
           
           // Delete the old record since we've merged its data to the new one
@@ -607,7 +681,7 @@ async function syncWomMembers() {
           .update({
             active: false,
             left_date: new Date().toISOString(),
-            notes: `Automatically marked inactive - no longer in WOM group as of ${new Date().toISOString()}`,
+            notes: withAutoNote(member.notes, `Automatically marked inactive - no longer in WOM group as of ${new Date().toISOString()}`),
             updated_at: new Date().toISOString()
           })
           .eq('wom_id', member.wom_id);
@@ -653,8 +727,7 @@ async function syncWomMembers() {
             }
 
             const leftDateStr = member.left_date ? member.left_date.split('T')[0] : 'unknown';
-            const rejoinNote = `Rejoined ${today}, previously left ${leftDateStr}`;
-            const notes = member.notes ? `${member.notes}\n${rejoinNote}` : rejoinNote;
+            const notes = withAutoNote(member.notes, `Rejoined ${today}, previously left ${leftDateStr}`);
 
             const updateData = {
               active: true,
@@ -732,6 +805,26 @@ async function syncWomMembers() {
       } else {
         console.log(`Kept "${memberName}": the database does not have them as left ${DEPARTED_GRACE_DAYS}+ days ago`);
       }
+    }
+
+    // Determine which existing members to update in this run
+    // If we had new or missing members, those took priority. Duplicates that
+    // could not be merged do not count: they can wait for staff for days, and
+    // everyone else's stats must not wait with them.
+    let membersToUpdate = [];
+
+    if (newMembers.length > 0 || missingMembers.length > unmergedIds.size) {
+      console.log("Prioritized new/missing member processing");
+    } else {
+      // Otherwise update a subset of existing members (25% each hour)
+      const activeMembers = existingMembers.filter(m => m.active && !unmergedIds.has(m.wom_id));
+      const bucketSize = Math.ceil(activeMembers.length / 4);
+      const bucketIndex = currentHour % 4;
+
+      membersToUpdate = activeMembers
+        .filter((_, index) => Math.floor(index / bucketSize) === bucketIndex);
+
+      console.log(`Updating subset of members (bucket ${bucketIndex+1}/4): ${membersToUpdate.length} members`);
     }
 
     // Process member updates if we have any
@@ -904,6 +997,7 @@ module.exports = {
   departedToRemove,
   pendingRenameInGroup,
   addSiegeScore,
+  withAutoNote,
   groupLooksComplete,
   DEPARTED_GRACE_DAYS,
 };
