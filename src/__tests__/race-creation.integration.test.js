@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { execFileSync } from 'child_process';
+import { setupFetch } from './setupFetch';
 
 /**
  * Covers the RLS policies behind race creation (20260907000009).
@@ -41,7 +42,7 @@ describe.skipIf(!stack)('race creation policies', () => {
 
   async function makeUser(name) {
     const email = `${name}-${suffix}@example.com`;
-    const res = await fetch(`${stack.API_URL}/auth/v1/signup`, {
+    const res = await setupFetch(`${stack.API_URL}/auth/v1/signup`, {
       method: 'POST',
       headers: { apikey: stack.ANON_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password: 'test-password-not-a-secret' }),
@@ -49,7 +50,7 @@ describe.skipIf(!stack)('race creation policies', () => {
     const session = await res.json();
     expect(session.access_token, JSON.stringify(session)).toBeTruthy();
 
-    const insert = await fetch(`${stack.API_URL}/rest/v1/users`, {
+    const insert = await setupFetch(`${stack.API_URL}/rest/v1/users`, {
       method: 'POST',
       headers: {
         apikey: stack.ANON_KEY,

@@ -50,6 +50,18 @@ jobs:
         env:
           CI: true
 
+      # The gateway sometimes answers 502 to a request it should pass on, and
+      # the cause is not known yet. Printed on passing runs too: setupFetch.js
+      # retries the test setup, so a run can pass with a 502 in it.
+      - name: Show gateway and REST API logs
+        if: ${{ !cancelled() }}
+        run: |
+          for service in kong rest; do
+            echo "::group::supabase_$service"
+            docker logs --timestamps --tail 500 "supabase_${service}_siege-clan-tracker" 2>&1 || true
+            echo "::endgroup::"
+          done
+
       - name: Run smoke tests
         run: npm run test:smoke
         env:
