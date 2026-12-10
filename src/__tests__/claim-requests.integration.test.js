@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { execFileSync } from 'child_process';
 import { createRequire } from 'module';
+import { setupFetch } from './setupFetch';
 
 /**
  * Claim requests, from both sides.
@@ -49,7 +50,7 @@ describe.skipIf(!stack)('claim requests', () => {
   let supabase;
 
   async function makeUser(name, { isAdmin = false } = {}) {
-    const res = await fetch(`${stack.API_URL}/auth/v1/signup`, {
+    const res = await setupFetch(`${stack.API_URL}/auth/v1/signup`, {
       method: 'POST',
       headers: { apikey: stack.ANON_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -62,7 +63,7 @@ describe.skipIf(!stack)('claim requests', () => {
 
     // is_admin is blocked on insert by users_insert_own_row, so an admin is
     // promoted with the service role, the way a real one would be.
-    const insert = await fetch(`${stack.API_URL}/rest/v1/users`, {
+    const insert = await setupFetch(`${stack.API_URL}/rest/v1/users`, {
       method: 'POST',
       headers: {
         apikey: stack.ANON_KEY,

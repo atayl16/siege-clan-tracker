@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { execFileSync } from 'child_process';
+import { setupFetch } from './setupFetch';
 
 /**
  * Covers redeem_claim_code() against a real database.
@@ -52,7 +53,7 @@ describe.skipIf(!stack)('redeem_claim_code', () => {
   };
 
   async function seedCode(code, womId, extra = {}) {
-    const res = await fetch(`${stack.API_URL}/rest/v1/claim_codes`, {
+    const res = await setupFetch(`${stack.API_URL}/rest/v1/claim_codes`, {
       method: 'POST',
       headers: svc,
       body: JSON.stringify({ code, wom_id: womId, is_claimed: false, ...extra }),
@@ -63,7 +64,7 @@ describe.skipIf(!stack)('redeem_claim_code', () => {
   /** Sign up and create the matching public.users row, as register() does. */
   async function makeUser(name) {
     const email = `${name}-${suffix}@example.com`;
-    const res = await fetch(`${stack.API_URL}/auth/v1/signup`, {
+    const res = await setupFetch(`${stack.API_URL}/auth/v1/signup`, {
       method: 'POST',
       headers: { apikey: stack.ANON_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password: 'test-password-not-a-secret' }),
@@ -75,7 +76,7 @@ describe.skipIf(!stack)('redeem_claim_code', () => {
     // policy was missing, this returned 42501 and the suite only fell over
     // later with a foreign key error on player_claims, which pointed at the
     // wrong thing entirely.
-    const insert = await fetch(`${stack.API_URL}/rest/v1/users`, {
+    const insert = await setupFetch(`${stack.API_URL}/rest/v1/users`, {
       method: 'POST',
       headers: { apikey: stack.ANON_KEY, Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -98,7 +99,12 @@ describe.skipIf(!stack)('redeem_claim_code', () => {
       method: 'POST',
       headers: { apikey: stack.ANON_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_code: code }),
-    }).then((r) => r.json());
+    }).then(async (r) => {
+      const out = await r.json();
+      // Say so when the gateway failed, rather than "expected undefined".
+      expect(r.status, JSON.stringify(out)).toBeLessThan(500);
+      return out;
+    });
   }
 
   beforeAll(async () => {
@@ -107,7 +113,7 @@ describe.skipIf(!stack)('redeem_claim_code', () => {
     // failure for the wrong reason. Reset the fixture rather than depending on
     // a fresh `supabase db reset`.
     for (const womId of [CLAIMABLE, OTHER]) {
-      await fetch(`${stack.API_URL}/rest/v1/player_claims?wom_id=eq.${womId}`, {
+      await setupFetch(`${stack.API_URL}/rest/v1/player_claims?wom_id=eq.${womId}`, {
         method: 'DELETE',
         headers: svc,
       });
