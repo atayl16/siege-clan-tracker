@@ -219,8 +219,7 @@ describe.skipIf(!stack)('claim requests', () => {
       userId: other.id,
       womId: CLAIMABLE,
     });
-    // Without this the same player would be handed to two members: the unique
-    // constraint on player_claims only covers (user_id, wom_id).
+    // Without this the same player would be handed to two members.
     expect(approve.statusCode).toBe(409);
   });
 });

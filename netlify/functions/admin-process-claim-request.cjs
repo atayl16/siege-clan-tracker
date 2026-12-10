@@ -81,9 +81,12 @@ exports.handler = async function (event) {
         };
       }
 
-      // Refuse rather than hand the same player to two members. The unique
-      // constraint on player_claims only covers (user_id, wom_id), so it would
-      // not catch a second member claiming the same player.
+      // Refuse rather than hand the same player to two members.
+      const alreadyClaimed = {
+        statusCode: 409,
+        headers,
+        body: JSON.stringify({ error: 'That player has already been claimed' }),
+      };
       const { data: existing, error: existingError } = await supabase
         .from('player_claims')
         .select('id')
@@ -92,18 +95,15 @@ exports.handler = async function (event) {
 
       if (existingError) throw existingError;
 
-      if (existing) {
-        return {
-          statusCode: 409,
-          headers,
-          body: JSON.stringify({ error: 'That player has already been claimed' }),
-        };
-      }
+      if (existing) return alreadyClaimed;
 
       const { error: claimError } = await supabase
         .from('player_claims')
         .insert([{ user_id: userId, wom_id: womId }]);
 
+      // Someone else's claim landed after the check above, and the database
+      // allows one owner per player (player_claims_one_owner).
+      if (claimError?.code === '23505') return alreadyClaimed;
       if (claimError) throw claimError;
     }
 

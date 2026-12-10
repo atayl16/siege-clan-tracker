@@ -138,6 +138,31 @@ describe.skipIf(!stack)('redeem_claim_code', () => {
     expect(out.error).toMatch(/already been claimed/i);
   });
 
+  it('lets only one of two people claim the same player at the same moment', async () => {
+    // Both can pass the "already claimed" check before either row is written,
+    // so the unique index has to settle it, with the usual message.
+    await seedCode(`RACE-A-${suffix}`, OTHER);
+    await seedCode(`RACE-B-${suffix}`, OTHER);
+    const results = await Promise.all([redeem(tokenA, `RACE-A-${suffix}`), redeem(tokenB, `RACE-B-${suffix}`)]);
+    expect(results.filter((r) => r.success), JSON.stringify(results)).toHaveLength(1);
+    expect(results.find((r) => !r.success).error).toMatch(/already been claimed/i);
+  });
+
+  it('has a database rule against a second owner, whoever writes the claim', async () => {
+    const claimed = await fetch(`${stack.API_URL}/rest/v1/player_claims?wom_id=eq.${CLAIMABLE}&select=user_id`, { headers: svc });
+    const [{ user_id: owner }] = await claimed.json();
+    const users = await fetch(`${stack.API_URL}/rest/v1/users?id=neq.${owner}&select=id&limit=1`, { headers: svc });
+    const [{ id: someoneElse }] = await users.json();
+
+    const res = await fetch(`${stack.API_URL}/rest/v1/player_claims`, {
+      method: 'POST',
+      headers: svc,
+      body: JSON.stringify({ user_id: someoneElse, wom_id: CLAIMABLE }),
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).message).toMatch(/player_claims_one_owner/);
+  });
+
   it('refuses an expired code', async () => {
     const out = await redeem(tokenB, `EXPIRED-${suffix}`);
     expect(out.success).toBe(false);
