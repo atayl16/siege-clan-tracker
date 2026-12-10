@@ -147,16 +147,23 @@ async function moveClaim(db, fromId, toId) {
   const keptOwners = ownersOf(toId);
   if (ownersOf(fromId).some(user => keptOwners.some(owner => owner !== user))) return false;
 
-  if (oldClaimOn(fromId) && !oldClaimOn(toId)) {
-    const { error } = await db.from('members').update({ claimed_by: oldClaimOn(fromId) }).eq('wom_id', toId);
-    if (error) throw new Error(`claimed_by: ${error.message}`);
-  }
   if (claimsOn(toId).length > 0) {
     // The same person claimed both, so the second claim is not needed.
     const { error } = await db.from('player_claims').delete().eq('wom_id', fromId);
     if (error) throw new Error(error.message);
   }
-  for (const table of ['player_claims', 'claim_codes', 'claim_requests', 'user_goals']) {
+  // The claim moves before anything else. If someone claimed the kept record
+  // since the check above, the database refuses a second owner
+  // (player_claims_one_owner), and nothing has changed yet.
+  const { error: claimError } = await db.from('player_claims').update({ wom_id: toId }).eq('wom_id', fromId);
+  if (claimError?.code === '23505') return false;
+  if (claimError) throw new Error(`player_claims: ${claimError.message}`);
+
+  if (oldClaimOn(fromId) && !oldClaimOn(toId)) {
+    const { error } = await db.from('members').update({ claimed_by: oldClaimOn(fromId) }).eq('wom_id', toId);
+    if (error) throw new Error(`claimed_by: ${error.message}`);
+  }
+  for (const table of ['claim_codes', 'claim_requests', 'user_goals']) {
     const { error } = await db.from(table).update({ wom_id: toId }).eq('wom_id', fromId);
     if (error) throw new Error(`${table}: ${error.message}`);
   }

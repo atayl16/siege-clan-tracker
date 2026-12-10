@@ -23,6 +23,7 @@ let nameChanges; // what WOM's /names returns, or an Error
 let failDelete;
 let failWrite; // a table whose updates fail
 let beforeScoreWrite; // runs once, just before a score is written
+let beforeClaimMove; // runs once, just before a claim is moved
 
 /** Enough of the Supabase query builder for the calls sync-wom makes. */
 function query(table) {
@@ -35,6 +36,11 @@ function query(table) {
     if (action === 'update' && 'siege_score' in values && beforeScoreWrite) {
       const change = beforeScoreWrite;
       beforeScoreWrite = null;
+      change();
+    }
+    if (action === 'update' && table === 'player_claims' && beforeClaimMove) {
+      const change = beforeClaimMove;
+      beforeClaimMove = null;
       change();
     }
     const all = table === 'members' ? rows : linked[table];
@@ -50,6 +56,9 @@ function query(table) {
     if (action === 'update') {
       if (table === 'members' && hits.length && rows.some((r) => r.wom_id === values.wom_id && !hits.includes(r))) {
         return { data: null, error: { message: 'duplicate key value violates members_pkey' } };
+      }
+      if (table === 'player_claims' && hits.length && all.some((r) => r.wom_id === values.wom_id && !hits.includes(r))) {
+        return { data: null, error: { code: '23505', message: 'duplicate key value violates player_claims_one_owner' } };
       }
       hits.forEach((r) => Object.assign(r, values));
     }
@@ -131,6 +140,7 @@ beforeEach(() => {
   failWrite = null;
   linked = { player_claims: [], claim_codes: [], claim_requests: [], user_goals: [] };
   beforeScoreWrite = null;
+  beforeClaimMove = null;
   nameChanges = [pending()];
   group = [[NEW, 'new name'], [1, 'someone else']];
   rows = [
@@ -330,6 +340,19 @@ describe('once WOM approves it', () => {
       }
       const refreshed = womFetch.mock.calls.map(([url]) => url).filter((url) => url.includes('/players/id/'));
       expect(refreshed.map((url) => Number(url.split('/').pop())).sort()).toEqual([1, OLD]);
+    });
+
+    it('joins nothing when someone claims the kept record just before the move', async () => {
+      find(NEW).claimed_by = 'me';
+      linked.player_claims = [claim('a', 'me', NEW)];
+      linked.user_goals = [{ id: 'd', wom_id: NEW }];
+      beforeClaimMove = () => linked.player_claims.push(claim('b', 'them', OLD));
+      for (let run = 0; run < 2; run++) expect((await sync()).errors).toBe(1);
+      expect(linked.player_claims).toEqual([claim('a', 'me', NEW), claim('b', 'them', OLD)]);
+      expect(linked.user_goals).toEqual([{ id: 'd', wom_id: NEW }]);
+      expect(find(NEW).claimed_by).toBe('me');
+      expect(find(OLD).claimed_by).toBeUndefined();
+      expect(console.error).toHaveBeenCalledWith(expect.stringContaining('two different people have claimed them'));
     });
 
     it('joins nothing until the claim can be moved', async () => {
