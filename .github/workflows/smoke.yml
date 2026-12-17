@@ -50,9 +50,10 @@ jobs:
         env:
           CI: true
 
-      # The gateway sometimes answers 502 to a request it should pass on, and
-      # the cause is not known yet. Printed on passing runs too: setupFetch.js
-      # retries the test setup, so a run can pass with a 502 in it.
+      # The gateway now and then drops a POST with a 502, when it reuses a
+      # connection the REST API has just closed. The tests send it again (see
+      # src/__tests__/retryDroppedRequests.js), so a run can pass with a 502 in
+      # it. Printed on passing runs too, to show how often it happens.
       - name: Show gateway and REST API logs
         if: ${{ !cancelled() }}
         run: |
