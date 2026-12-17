@@ -5,8 +5,10 @@
  * which failed whole test files before a test had run. This asks again after
  * a gateway error, and says so in the log.
  *
- * Setup only. A request a test is checking must use plain fetch, so a real
- * gateway error still fails that test.
+ * Setup only. Plain fetch already sends a request again after the gateway's
+ * dropped-connection 502 (retryDroppedRequests.js); this also waits out other
+ * gateway errors. A request a test is checking must use plain fetch, so any
+ * other gateway error still fails that test.
  */
 const GATEWAY_ERRORS = [502, 503, 504];
 

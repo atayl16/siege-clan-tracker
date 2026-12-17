@@ -4,6 +4,12 @@
 // learn more: https://github.com/testing-library/jest-dom
 import '@testing-library/jest-dom';
 import { vi } from 'vitest';
+import { retryDroppedRequests } from './__tests__/retryDroppedRequests';
+
+// The local Supabase gateway in CI now and then drops a POST with a 502. See
+// retryDroppedRequests.js. Unit tests mock fetch, so this only matters to the
+// integration tests.
+globalThis.fetch = retryDroppedRequests(globalThis.fetch);
 
 // Mock BackgroundLoader to prevent async operations that continue after tests
 // This prevents "window is not defined" errors when timers fire after teardown
