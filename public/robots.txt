@@ -7,4 +7,14 @@ Disallow: /races/
 Disallow: /api/
 Disallow: /.netlify/
 
+# Except the clan-wide data the public pages show when they load: Google runs
+# the page's JavaScript, and a blocked request shows it "Couldn't load...",
+# which Search Console reported as a soft 404 on /leaderboard. The longer rule
+# wins, so these beat Disallow: /api/ above. Per-player and private data stay
+# blocked. Covers wom-group, -gained, -stats and -achievements,
+# wom-competitions and wom-competition-leaders, and the clan activity feed.
+Allow: /api/wom-group
+Allow: /api/wom-competition
+Allow: /api/runeprofile-clan-activity
+
 Sitemap: https://www.siege-clan.com/sitemap.xml
