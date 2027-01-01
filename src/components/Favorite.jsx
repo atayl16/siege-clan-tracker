@@ -8,7 +8,7 @@ import { favoriteDate, favoriteMetric } from "../utils/favorites";
 import { formatNumber } from "../utils/numbers";
 import "./Favorite.css";
 
-const ByMember = () => <span className="fav-by-member"> (added by the member)</span>;
+const AddedBy = ({ who }) => <span className="fav-by-member"> (added by {who})</span>;
 
 /**
  * What the favorite is: icon, name, where and when, and the kill count.
@@ -17,8 +17,9 @@ const ByMember = () => <span className="fav-by-member"> (added by the member)</s
  * @param {object} props.favorite - from useFavorites
  * @param {boolean} [props.brief] - leave out which parts the member added,
  *   where the page says it once for a whole list
+ * @param {string} [props.addedBy] - "you" on a card only its owner sees
  */
-export function FavoriteDetails({ favorite, brief = false }) {
+export function FavoriteDetails({ favorite, brief = false, addedBy = "the member" }) {
   const date = favoriteDate(favorite);
   const kc = favorite.kc ? `${formatNumber(favorite.kc)} KC` : null;
   return (
@@ -36,13 +37,13 @@ export function FavoriteDetails({ favorite, brief = false }) {
             {date && (
               <div className="fav-sub">
                 {date}
-                {favorite.date_by_member && <ByMember />}
+                {favorite.date_by_member && <AddedBy who={addedBy} />}
               </div>
             )}
             {kc && (
               <div className="fav-sub">
                 {kc}
-                <ByMember />
+                <AddedBy who={addedBy} />
               </div>
             )}
           </>

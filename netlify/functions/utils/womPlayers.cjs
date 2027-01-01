@@ -11,17 +11,28 @@
 
 const WOM_API_BASE = 'https://api.wiseoldman.net/v2';
 
-/** One WOM request with a timeout; null on any failure. */
+/**
+ * One WOM request with a timeout; null on any failure. WOM answers 403 for a
+ * key it does not recognise: that is asked once more without the key, as the
+ * edge functions do (netlify/edge-functions/_shared/wom.js).
+ */
 async function womRequest(fetchImpl, url, { method = 'GET', apiKey, timeoutMs }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const headers = { 'User-Agent': 'Siege-Clan-Tracker/1.0' };
-    if (apiKey) headers['x-api-key'] = apiKey;
-    const res = await fetchImpl(url, { method, headers, signal: controller.signal });
+    const ask = (extra) => fetchImpl(url, { method, headers: { ...headers, ...extra }, signal: controller.signal });
+    // Drain it so the connection is released.
+    const discard = (res) => res.body?.cancel?.().catch(() => {});
+
+    let res = await ask(apiKey ? { 'x-api-key': apiKey } : {});
+    if (apiKey && res.status === 403) {
+      console.error('WOM rejected WOM_API_KEY with 403; retrying without it.');
+      await discard(res);
+      res = await ask({});
+    }
     if (!res.ok) {
-      // Drain it so the connection is released.
-      await res.body?.cancel?.().catch(() => {});
+      await discard(res);
       return null;
     }
     return await res.json();

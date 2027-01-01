@@ -46,7 +46,7 @@ export default function FavoritePin({ characters, onPick }) {
       </div>
       {favorite ? (
         <>
-          <FavoriteDetails favorite={favorite} brief />
+          <FavoriteDetails favorite={favorite} addedBy="you" />
           {owner !== main && <p className="fav-pin-note">{owner.name}</p>}
         </>
       ) : (

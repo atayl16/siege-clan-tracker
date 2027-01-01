@@ -40,6 +40,29 @@ describe('buildDrops', () => {
     expect(drops).toHaveLength(1);
   });
 
+  it('keeps a second drop of the same item moments later, and the date of the first', () => {
+    const drops = buildDrops(log(page('Zulrah', [1, 'Tanzanite fang', 2])), [
+      activity(1, 'Tanzanite fang', '2026-12-18 00:01:00', 'valuable_drop'),
+      activity(1, 'Tanzanite fang', '2026-12-17 23:59:01', 'valuable_drop'),
+      activity(1, 'Tanzanite fang', '2026-12-17 23:59:00'),
+    ]);
+    expect(drops).toEqual([
+      { id: 1, name: 'Tanzanite fang', at: '2026-12-18 00:01:00', pages: ['Zulrah'] },
+      { id: 1, name: 'Tanzanite fang', at: '2026-12-17 23:59:01', pages: ['Zulrah'] },
+    ]);
+  });
+
+  it.each([
+    ['before', ['valuable_drop', 'valuable_drop', 'new_item_obtained']],
+    ['after', ['new_item_obtained', 'valuable_drop', 'valuable_drop']],
+  ])('counts an entry RuneProfile repeats at the same moment once, listed %s the new item', (_, types) => {
+    const drops = buildDrops(
+      log(page('Zulrah', [1, 'Tanzanite fang'])),
+      types.map((type) => activity(1, 'Tanzanite fang', '2026-12-17 08:46:09.066659', type))
+    );
+    expect(drops).toHaveLength(1);
+  });
+
   it('keeps an undated entry when only a repeat of the item is dated', () => {
     const drops = buildDrops(log(page('Zulrah', [1, 'Tanzanite fang', 2])), [
       activity(1, 'Tanzanite fang', '2026-12-17 08:46:09', 'valuable_drop'),

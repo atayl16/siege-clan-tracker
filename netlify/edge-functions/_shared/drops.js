@@ -13,6 +13,9 @@ const LAST_RESORT = 'Slayer';
 // A new item worth a lot is logged twice within moments: as a new collection
 // log item and as a valuable drop.
 const SAME_DROP_MS = 5 * 60 * 1000;
+// RuneProfile also repeats some entries outright, at the same moment. Two of
+// the same kind further apart than this are two drops.
+const REPEAT_MS = 1000;
 
 const utc = (createdAt) => Date.parse(`${String(createdAt).replace(' ', 'T').replace(/Z$/, '')}Z`);
 
@@ -38,7 +41,7 @@ export function buildDrops(log, activities) {
     return pages.length > 1 ? pages.filter((p) => p !== LAST_RESORT) : pages;
   };
 
-  const dated = [];
+  const dated = []; // times: when each kind of entry for the drop was logged
   const firstIsDated = new Set();
   for (const a of activities) {
     const id = a.data?.itemId;
@@ -46,13 +49,19 @@ export function buildDrops(log, activities) {
     if (!id || !name || !a.createdAt) continue;
     if (a.type === 'new_item_obtained') firstIsDated.add(id);
     const time = utc(a.createdAt);
-    if (dated.some((d) => d.id === id && Math.abs(utc(d.at) - time) < SAME_DROP_MS)) continue;
-    dated.push({ id, name, at: a.createdAt, pages: pagesOf(id) });
+    const same = dated.filter((d) => d.drop.id === id);
+    if (same.some((d) => Math.abs(d.times[a.type] - time) < REPEAT_MS)) continue;
+    const apart = (d) => Math.abs(utc(d.drop.at) - time);
+    const [twin] = same
+      .filter((d) => !(a.type in d.times) && apart(d) < SAME_DROP_MS)
+      .sort((x, y) => apart(x) - apart(y));
+    if (twin) twin.times[a.type] = time;
+    else dated.push({ drop: { id, name, at: a.createdAt, pages: pagesOf(id) }, times: { [a.type]: time } });
   }
 
   const undated = [...items]
     .filter(([id, item]) => item.owned && !firstIsDated.has(id))
     .map(([id, item]) => ({ id, name: item.name, at: null, pages: pagesOf(id) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  return [...dated, ...undated];
+  return [...dated.map((d) => d.drop), ...undated];
 }

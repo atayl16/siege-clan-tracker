@@ -34,14 +34,14 @@ export function useFavorites(load = true) {
   /**
    * Save a favorite for one of the member's characters. Throws an Error whose
    * message can be shown.
-   * @param {{ wom_id: number, name: string, womrole: string }} member
+   * @param {{ wom_id: number, name: string, womrole: string, hidden?: boolean }} member
    * @param {object} pick - see saveFavorite in netlify/functions/utils/favorites.cjs
    */
   const saveFavorite = useCallback(
     async (member, pick) => {
       const favorite = await postAsMember("user-favorite", { womId: member.wom_id, pick }, "favorite", FAILED);
-      const { name, womrole } = member;
-      const saved = { ...favorite, members: { name, womrole, hidden: false, left_date: null } };
+      const { name, womrole, hidden = false } = member;
+      const saved = { ...favorite, members: { name, womrole, hidden, left_date: null } };
       await mutate((all = []) => [...all.filter((f) => Number(f.wom_id) !== Number(saved.wom_id)), saved], {
         revalidate: false,
       });

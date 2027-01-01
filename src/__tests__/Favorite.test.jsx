@@ -196,6 +196,35 @@ describe("FavoriteCard", () => {
     expect(posted()).toEqual([{ womId: 7, remove: true }]);
   });
 
+  it("lets nothing be picked while the old one is being removed", async () => {
+    rows = [saved()];
+    let finish;
+    const removed = new Promise((resolve) => (finish = resolve));
+    const answer = globalThis.fetch.getMockImplementation();
+    globalThis.fetch.mockImplementation(async (url) => (url.includes("user-favorite") ? removed : answer(url)));
+    show(<FavoriteCard member={member} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change favorite" }));
+    const pick = await screen.findByRole("button", { name: /^Pick Tanzanite fang/ });
+    await userEvent.click(screen.getByRole("button", { name: "Remove Favorite" }));
+    expect(pick).toBeDisabled();
+    finish(new Response(JSON.stringify({ favorite: null }), { status: 200 }));
+    expect(await screen.findByRole("button", { name: "Pick a Favorite" })).toBeInTheDocument();
+  });
+
+  it("keeps a hidden character out of the Favorites tab after a save", async () => {
+    show(
+      <>
+        <FavoriteCard member={{ ...member, hidden: true }} />
+        <ClanFavorites />
+      </>
+    );
+    await openPicker();
+    await userEvent.click(await screen.findByRole("button", { name: /^Pick Tanzanite fang/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save Favorite" }));
+    expect(await screen.findByRole("button", { name: "Change favorite" })).toBeInTheDocument();
+    expect(screen.getByText("No favorites yet.")).toBeInTheDocument();
+  });
+
   it("does not claim there is none when it could not load", async () => {
     loadError = { message: "relation does not exist" };
     show(<FavoriteCard member={member} />);
@@ -219,7 +248,7 @@ describe("FavoritePin, the profile's side card", () => {
     rows = [ofAlt(8, "Alt drop", "2027-02-01T00:00:00Z"), saved()];
     show(<FavoritePin characters={[main, ...alts]} onPick={onPick} />);
     expect(await screen.findByText("Twisted bow")).toBeInTheDocument();
-    expect(screen.getByText(/214 KC$/)).toBeInTheDocument();
+    expect(screen.getByText(/^214 KC/)).toHaveTextContent("214 KC (added by you)");
     expect(screen.queryByText("Alt drop")).not.toBeInTheDocument();
     expect(screen.queryByText("Test Main")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Change favorite" }));

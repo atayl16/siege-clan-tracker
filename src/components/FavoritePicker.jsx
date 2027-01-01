@@ -142,6 +142,7 @@ function ChooseOne({ member, view, onView, onChoose, onRemove, onClose }) {
                     size="sm"
                     aria-label={`Pick ${row.title}, ${line(row)}`}
                     onClick={() => onChoose(row)}
+                    disabled={removing}
                   >
                     Pick
                   </Button>
