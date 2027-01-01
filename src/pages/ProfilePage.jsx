@@ -11,6 +11,7 @@ import { FaUser, FaFlag, FaClock, FaCog, FaTrophy, FaMedal } from "react-icons/f
 import ProfileAchievements from "../components/ProfileAchievements";
 import { displayUsername } from "../utils/stringUtils";
 import { mainFirst, mainCharacterId } from "../utils/characters";
+import { rankPathOf } from "../utils/rankUtils";
 import { supabase } from "../supabaseClient";
 
 // Import UI components
@@ -24,10 +25,12 @@ import StatGroup from "../components/ui/StatGroup";
 import LoadingIndicator from "../components/ui/LoadingIndicator";
 import RaceCard from "../components/RaceCard";
 import CharacterEventStandings from "../components/CharacterEventStandings";
+import CharacterRank from "../components/CharacterRank";
 import CreateRace from "../components/CreateRace";
 import WeeklyXpLeaderboard, { YourWeeklyXp } from "../components/WeeklyXpLeaderboard";
 import { TitleMarks } from "../components/WeeklyTitles";
 import { useTitleHolders } from "../hooks/useWeeklyTitles";
+import { usePathSwitch } from "../hooks/usePathSwitch";
 import XpProgressChart from "../components/XpProgressChart";
 import SiegeScoreBreakdown from "../components/SiegeScoreBreakdown";
 import YourTitleRaces from "../components/YourTitleRaces";
@@ -153,6 +156,10 @@ function ProfileContent() {
     ).values(),
   ];
   const hasSeveralCharacters = (userClaims?.length ?? 0) > 1;
+  // Requests to move a character to the other rank path. Only a character on
+  // a path can ask, so nothing is loaded for anyone without one.
+  const hasRankPath = (userClaims || []).some((c) => rankPathOf(c.members?.womrole));
+  const { requests: switchRequests, requestSwitch } = usePathSwitch(hasRankPath ? user?.id : null);
   const wideScreen = useMediaQuery("(min-width: 1101px)");
   const [settingMainId, setSettingMainId] = useState(null);
   const [mainError, setMainError] = useState(null);
@@ -430,6 +437,13 @@ function ProfileContent() {
                       key={claim.members.wom_id}
                       womId={claim.members.wom_id}
                       total={claim.members.siege_score || 0}
+                    />
+
+                    <CharacterRank
+                      key={`rank-${claim.wom_id}`}
+                      member={claim.members}
+                      requests={switchRequests}
+                      requestSwitch={requestSwitch}
                     />
 
                     <XpProgressChart womId={claim.members.wom_id ?? claim.wom_id} />

@@ -74,7 +74,11 @@ export default function AboutPage() {
           </dd>
 
           <dt>Ranks</dt>
-          <dd>Your rank follows your progress. When you&apos;ve earned the next one, staff are told so they can give it to you.</dd>
+          <dd>
+            Your rank follows your progress. When you&apos;ve earned the next one, staff are told so they can give it to
+            you. Your profile shows how far off it is and what you&apos;d be on the other path, Skiller or Combat, and
+            you can ask staff to switch you there.
+          </dd>
 
           <dt>Goals and Races</dt>
           <dd>
@@ -163,7 +167,7 @@ export default function AboutPage() {
 
       <section aria-labelledby="privacy">
         <h3 id="privacy">Privacy</h3>
-        <p className="about-updated">Last updated 23 November 2026</p>
+        <p className="about-updated">Last updated 1 January 2027</p>
         <p>
           Clan members run Siege and this site in their spare time. This is everything the site stores about you and
           who sees it. Nothing is sold, and there are no adverts.
@@ -177,7 +181,7 @@ export default function AboutPage() {
           </li>
           <li>
             <strong>Your activity</strong>: characters you claim and the note you add to a claim, your goals and races,
-            and the character you picked as your main.
+            the character you picked as your main, and when you last asked to switch a character&apos;s rank path.
           </li>
           <li>
             <strong>Clan history</strong>: each member&apos;s name, rank, join date, Siege Score, competition placings
@@ -189,7 +193,8 @@ export default function AboutPage() {
         <p>
           Anyone can view the member list, leaderboards, competition results, achievements, and goals or races marked
           public. Passwords, claim notes and private goals stay hidden. Staff review claim requests, and each new
-          request is posted in a Discord channel only staff can read.
+          request is posted in a Discord channel only staff can read. Requests to switch rank path are posted there
+          too, with the note you add.
         </p>
 
         <h4>Outside Services</h4>

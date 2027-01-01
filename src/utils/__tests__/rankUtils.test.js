@@ -19,7 +19,9 @@ import {
   calculateNextLevel,
   calculateAppropriateRank,
   memberNeedsRankUpdate,
-  rankPromotionFor
+  rankPromotionFor,
+  rankPathOf,
+  standingOnPath,
 } from '../rankUtils';
 
 describe('Rank Constants', () => {
@@ -740,5 +742,71 @@ describe('rankPromotionFor: ranks only go up', () => {
     expect(rankPromotionFor({ womrole: 'Executive', ehb: 950 })).toBeNull();
     expect(rankPromotionFor({ womrole: 'recruit', ehb: 2000 })).toBeNull();
     expect(rankPromotionFor({ womrole: null })).toBeNull();
+  });
+});
+
+describe('rankPathOf', () => {
+  it('tells the two paths apart, whatever the case', () => {
+    expect(rankPathOf('ruby')).toBe('skiller');
+    expect(rankPathOf('Maxed')).toBe('skiller');
+    expect(rankPathOf('tzkal')).toBe('fighter');
+  });
+
+  it('is null for staff roles and missing ones', () => {
+    for (const role of ['owner', 'deputy_owner', 'general', 'captain', '', null, undefined]) {
+      expect(rankPathOf(role)).toBeNull();
+    }
+  });
+});
+
+describe('standingOnPath', () => {
+  const ruby = { womrole: 'ruby', first_xp: 40000000, current_xp: 65000000, current_lvl: 1950, ehb: 312.4 };
+
+  it('measures progress towards the rank above the one held', () => {
+    expect(standingOnPath(ruby, 'skiller')).toEqual({
+      rank: 'Ruby',
+      earned: null,
+      next: { rank: 'Diamond', unit: 'clan XP', value: 25000000, at: 40000000, remaining: 15000000, percent: 62.5 },
+    });
+  });
+
+  it('gives the rank they would start at on the other path', () => {
+    const { rank, earned, next } = standingOnPath(ruby, 'fighter');
+    expect(rank).toBe('Leader');
+    expect(earned).toBeNull();
+    expect(next).toMatchObject({ rank: 'Supervisor', unit: 'EHB', at: 500 });
+    expect(next.remaining).toBeCloseTo(187.6);
+  });
+
+  it('names a rank earned but not given yet, and aims for the one after it', () => {
+    const { rank, earned, next } = standingOnPath({ ...ruby, current_xp: 131000000 }, 'skiller');
+    expect(rank).toBe('Ruby');
+    expect(earned).toBe('Dragonstone');
+    expect(next).toMatchObject({ rank: 'Onyx', remaining: 59000000 });
+  });
+
+  it('never moves someone down when their EHB falls short of the rank they hold', () => {
+    const { rank, earned, next } = standingOnPath({ womrole: 'superior', ehb: 640 }, 'fighter');
+    expect(rank).toBe('Superior');
+    expect(earned).toBeNull();
+    expect(next).toMatchObject({ rank: 'Executive', value: 640, remaining: 260 });
+  });
+
+  it('counts total level, not XP, towards Maxed', () => {
+    const zenyte = { womrole: 'zenyte', first_xp: 0, current_xp: 600000000, current_lvl: 2277 };
+    expect(standingOnPath(zenyte, 'skiller').next).toMatchObject({ rank: 'Maxed', unit: 'total level', remaining: 99 });
+    // Maxed needs no clan XP at all.
+    expect(standingOnPath({ womrole: 'mentor', current_lvl: 2376 }, 'skiller')).toMatchObject({ rank: 'Maxed', next: null });
+  });
+
+  it('has nothing next at the top of a path', () => {
+    expect(standingOnPath({ womrole: 'tzkal', ehb: 2000 }, 'fighter')).toEqual({ rank: 'TzKal', earned: null, next: null });
+    expect(standingOnPath({ womrole: 'maxed', current_lvl: 2376 }, 'skiller').next).toBeNull();
+  });
+
+  it('starts at the bottom with no stats, or XP below where they joined', () => {
+    expect(standingOnPath({}, 'fighter').rank).toBe('Mentor');
+    const fell = standingOnPath({ womrole: 'opal', first_xp: 500, current_xp: 100 }, 'skiller');
+    expect(fell).toMatchObject({ rank: 'Opal', next: { value: 0, percent: 0 } });
   });
 });
