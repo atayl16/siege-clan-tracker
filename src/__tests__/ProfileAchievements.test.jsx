@@ -9,6 +9,12 @@ vi.mock("../hooks/usePlayer", () => ({ usePlayer: (...args) => usePlayer(...args
 const useCharacterActivity = vi.fn(() => ({ activities: [], found: false, loading: false, error: null }));
 vi.mock("../hooks/useRuneProfile", () => ({ useCharacterActivity: (...args) => useCharacterActivity(...args) }));
 
+vi.mock("../components/Favorite", () => ({
+  default: ({ member, startPicking }) => (
+    <div data-testid="favorite">{`${member.name}${startPicking ? ", picking" : ""}`}</div>
+  ),
+}));
+
 import ProfileAchievements, { ago } from "../components/ProfileAchievements";
 
 const characters = [
@@ -38,6 +44,29 @@ describe("ProfileAchievements", () => {
     await userEvent.click(screen.getByRole("button", { name: "Test Alt" }));
     expect(usePlayer).toHaveBeenLastCalledWith(2, expect.anything());
     expect(screen.getByRole("button", { name: "Test Alt" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  describe("the character's favorite", () => {
+    const withMembers = characters.map((c) => ({ ...c, member: { wom_id: c.womId, name: c.name } }));
+    const favorite = () => screen.getByTestId("favorite").textContent;
+
+    it("is the shown character's, and stays when their stats could not load", async () => {
+      usePlayer.mockReturnValue({ player: null, loading: false, error: new Error("down") });
+      render(<ProfileAchievements characters={withMembers} />);
+      expect(favorite()).toBe("Test Main");
+      await userEvent.click(screen.getByRole("button", { name: "Test Alt" }));
+      expect(favorite()).toBe("Test Alt");
+    });
+
+    it("opens on the character asked for, picking, until another is chosen", async () => {
+      render(<ProfileAchievements characters={withMembers} pickFavoriteFor={2} />);
+      expect(favorite()).toBe("Test Alt, picking");
+      expect(usePlayer).toHaveBeenLastCalledWith(2, expect.anything());
+      await userEvent.click(screen.getByRole("button", { name: /Test Main/ }));
+      expect(favorite()).toBe("Test Main");
+      await userEvent.click(screen.getByRole("button", { name: "Test Alt" }));
+      expect(favorite()).toBe("Test Alt");
+    });
   });
 
   it("falls back to the main, and loads it, if the picked character is no longer claimed", async () => {

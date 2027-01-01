@@ -60,7 +60,7 @@ export default function ClanFavorites() {
         )}
         <p className="achievement-activity-note">
           {shown.length > 0 && "Members add kill counts, and the dates of older drops, themselves. "}
-          <Link to="/profile">Pick your favorite</Link> on your profile.
+          <Link to="/profile?tab=achievements">Pick your favorite</Link> on your profile.
         </p>
       </div>
     </>

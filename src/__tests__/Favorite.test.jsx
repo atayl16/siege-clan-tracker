@@ -15,6 +15,7 @@ vi.mock("../supabaseClient", () => ({
 }));
 
 import FavoriteCard from "../components/Favorite";
+import FavoritePin from "../components/FavoritePin";
 import ClanFavorites from "../components/ClanFavorites";
 
 const member = { wom_id: 7, name: "Test Main", womrole: "ruby" };
@@ -151,6 +152,22 @@ describe("FavoriteCard", () => {
     expect(await screen.findAllByRole("button", { name: "Pick a Favorite" })).toHaveLength(1);
   });
 
+  it("opens on the picker, and moves there, when the side card was pressed", async () => {
+    rows = [saved()];
+    // The side card has loaded the favorites by then, so they are cached.
+    const cache = new Map();
+    const withCache = (ui) => (
+      <SWRConfig value={{ provider: () => cache }}>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </SWRConfig>
+    );
+    const { rerender } = render(withCache(<FavoritePin characters={[member]} onPick={() => {}} />));
+    await screen.findByText("Twisted bow");
+    rerender(withCache(<FavoriteCard member={member} startPicking />));
+    expect(screen.getByRole("heading", { name: "Pick Your Favorite" })).toHaveFocus();
+    expect(await screen.findByRole("button", { name: /^Pick Tanzanite fang/ })).toBeInTheDocument();
+  });
+
   it("points a character without RuneProfile to milestones", async () => {
     replies["/api/runeprofile-drops"] = { found: false, drops: [] };
     show(<FavoriteCard member={member} />);
@@ -187,6 +204,59 @@ describe("FavoriteCard", () => {
   });
 });
 
+describe("FavoritePin, the profile's side card", () => {
+  const main = { wom_id: 7, name: "Test Main" };
+  const alts = [{ wom_id: 8, name: "Test Alt" }, { wom_id: 9, name: "Test Other" }];
+  const ofAlt = (wom_id, title, picked_at) => saved({ wom_id, title, picked_at });
+  const onPick = vi.fn();
+  beforeEach(() => {
+    rows = [];
+    loadError = null;
+    onPick.mockClear();
+  });
+
+  it("shows the main's favorite, even when an alt's is newer", async () => {
+    rows = [ofAlt(8, "Alt drop", "2027-02-01T00:00:00Z"), saved()];
+    show(<FavoritePin characters={[main, ...alts]} onPick={onPick} />);
+    expect(await screen.findByText("Twisted bow")).toBeInTheDocument();
+    expect(screen.getByText(/214 KC$/)).toBeInTheDocument();
+    expect(screen.queryByText("Alt drop")).not.toBeInTheDocument();
+    expect(screen.queryByText("Test Main")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change favorite" }));
+    expect(onPick).toHaveBeenCalledWith(7);
+  });
+
+  it("shows the latest pick of the others, with its name, when the main has none", async () => {
+    rows = [ofAlt(8, "Older pick", "2027-01-01T00:00:00Z"), ofAlt(9, "Newer pick", "2027-01-02T00:00:00Z"), ofAlt(99, "Not theirs", "2027-02-01T00:00:00Z")];
+    show(<FavoritePin characters={[main, ...alts]} onPick={onPick} />);
+    expect(await screen.findByText("Newer pick")).toBeInTheDocument();
+    expect(screen.getByText("Test Other")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Change favorite" }));
+    expect(onPick).toHaveBeenCalledWith(9);
+  });
+
+  it("invites a pick for the main when there are none", async () => {
+    show(<FavoritePin characters={[main, ...alts]} onPick={onPick} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Pick the drop or milestone" }));
+    expect(onPick).toHaveBeenCalledWith(7);
+  });
+
+  it("is left out for a character the site cannot read, and when favorites could not load", async () => {
+    const { container, unmount } = show(<FavoritePin characters={[{ name: "Unknown Player" }]} onPick={onPick} />);
+    await waitFor(() => expect(container.querySelector("section")).toBeNull());
+    unmount();
+    loadError = { message: "relation does not exist" };
+    show(
+      <>
+        <FavoritePin characters={[main]} onPick={onPick} />
+        <FavoriteCard member={main} />
+      </>
+    );
+    await screen.findByText(/Could not load Test Main's favorite/);
+    expect(screen.queryByText("Your Favorite")).not.toBeInTheDocument();
+  });
+});
+
 describe("the Favorites tab", () => {
   const other = (womId, name, over = {}, memberOver = {}) =>
     saved({ wom_id: womId, members: { name, womrole: "prefect", hidden: false, left_date: null, ...memberOver }, ...over });
@@ -209,7 +279,7 @@ describe("the Favorites tab", () => {
     expect(cards.map((c) => c.querySelector(".fav-who").textContent)).toEqual(["Test Newer", "Test Main"]);
     expect(within(cards[1]).getByText(/214 KC$/)).toBeInTheDocument();
     expect(screen.getByText(/Members add kill counts/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Pick your favorite" })).toHaveAttribute("href", "/profile");
+    expect(screen.getByRole("link", { name: "Pick your favorite" })).toHaveAttribute("href", "/profile?tab=achievements");
   });
 
   it("searches by player, favorite or where it came from", async () => {

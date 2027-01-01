@@ -1,4 +1,4 @@
-import React, { useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { FaStar } from "react-icons/fa";
 import MetricIcon from "./MetricIcon";
 import FavoritePicker from "./FavoritePicker";
@@ -52,13 +52,13 @@ export function FavoriteDetails({ favorite, brief = false }) {
   );
 }
 
-/** A box with the "Favorite" heading. */
-export function FavoriteBox({ title = "Favorite", action = null, children }) {
+/** A box with the "Favorite" heading. headingRef: to move focus to it. */
+export function FavoriteBox({ title = "Favorite", action = null, headingRef = null, children }) {
   const headingId = useId();
   return (
     <section className="fav-box" aria-labelledby={headingId}>
       <div className="fav-head">
-        <h4 id={headingId}>
+        <h4 id={headingId} ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
           <FaStar aria-hidden="true" /> {title}
         </h4>
         {action}
@@ -69,22 +69,31 @@ export function FavoriteBox({ title = "Favorite", action = null, children }) {
 }
 
 /**
- * A character's favorite on its owner's profile, with the picker to choose or
- * change it.
+ * A character's favorite on its owner's profile (the Achievements tab), with
+ * the picker to choose or change it.
  *
- * @param {{ member: { wom_id: number, name: string, womrole: string } }} props
+ * @param {object} props
+ * @param {{ wom_id: number, name: string, womrole: string }} props.member
+ * @param {boolean} [props.startPicking] - open with the picker, and go to it:
+ *   the side panel's card (FavoritePin) was pressed
  */
-export default function FavoriteCard({ member }) {
+export default function FavoriteCard({ member, startPicking = false }) {
   const { favoriteOf, loading, error, saveFavorite, removeFavorite } = useFavorites();
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState(startPicking);
   const favorite = favoriteOf(member.wom_id);
+  const headingRef = useRef(null);
+
+  // The button that was pressed may be well below this, or off the screen.
+  useEffect(() => {
+    if (startPicking) headingRef.current?.focus();
+  }, [startPicking]);
 
   // A character the site cannot read (a hidden one) comes without its id.
   if (loading || !member.wom_id) return null;
 
   if (picking) {
     return (
-      <FavoriteBox title="Pick Your Favorite">
+      <FavoriteBox title="Pick Your Favorite" headingRef={headingRef}>
         <FavoritePicker
           member={member}
           onSave={async (pick) => {

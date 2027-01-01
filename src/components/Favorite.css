@@ -1,7 +1,7 @@
-/* A member's favorite: on their profile, in their Members page row, and as a
-   card in the Achievements page's Favorites tab. Same box as the clan rank. */
+/* A member's favorite: on their profile's Achievements tab and side panel, in
+   their Members page row, and as a card in the Achievements page's Favorites
+   tab. Same box as the clan rank. */
 .fav-box {
-  margin: 1rem 0;
   padding: 0.75rem;
   background-color: #1e1e1e;
   border: 1px solid #333;
@@ -11,7 +11,14 @@
 }
 
 .ui-expanded-content .fav-box {
-  margin-top: 0;
+  margin-bottom: 1rem;
+}
+
+/* Among the Achievements tab's cards (ProfileAchievements.css). */
+.ach .fav-box {
+  padding: 0.9rem 1.1rem;
+  background-color: #222;
+  border: 0;
 }
 
 .fav-head {
@@ -91,7 +98,8 @@
   overflow-wrap: anywhere;
 }
 
-.fav-title:focus {
+.fav-title:focus,
+.fav-head h4:focus {
   outline: none;
 }
 
@@ -233,6 +241,64 @@
   display: flex;
   gap: 0.5rem;
   margin-top: 0.8rem;
+}
+
+/* Profile side card (FavoritePin.jsx), styled like the other side cards. */
+.fav-pin {
+  background: #222;
+  border-radius: var(--border-radius-md, 0.5rem);
+  padding: 0.75rem 0.9rem 0.8rem;
+}
+
+.fav-pin-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.fav-pin h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-orange, #ff9800);
+}
+
+.fav-pin .fav-link {
+  font-size: 0.8rem;
+}
+
+.fav-pin .fav-body {
+  gap: 0.7rem;
+}
+
+.fav-pin .fav-icon {
+  flex-basis: 2.5rem;
+  height: 2.5rem;
+}
+
+.fav-pin .fav-title {
+  font-size: 1rem;
+}
+
+.fav-pin .fav-sub {
+  font-size: 0.8rem;
+}
+
+.fav-pin-note {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: #999;
+}
+
+.fav-pin-head + .fav-pin-note {
+  margin-top: 0;
+}
+
+/* In a sentence, so underlined like the other side cards' links. */
+.fav-pin-note .fav-link {
+  text-decoration: underline;
 }
 
 /* The Favorites tab */
