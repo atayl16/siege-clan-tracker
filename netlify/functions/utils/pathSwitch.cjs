@@ -8,10 +8,13 @@
  * character asked, so the profile can say so and the same request is not
  * posted again for a week. The member's note goes to Discord and is not kept.
  *
- * The request is recorded BEFORE posting, so a double click posts once. If
- * the post fails in any way the record is removed and the member is told:
- * unlike a claim request there is no queue on the site to catch it, so a
- * possible second post is better than a request nobody sees.
+ * The request is recorded BEFORE posting, so a double click posts once, and
+ * posted_at is set once Discord has it. Only a posted request makes the
+ * member wait a week. If the post fails in any way the record is removed and
+ * the member is told; a record left behind without posted_at counts for a
+ * minute, then can be asked again. Unlike a claim request there is no queue
+ * on the site to catch it, so a possible second post is better than a
+ * request nobody sees.
  *
  * No pings. Kept free of request handling so it can be tested with stand-ins.
  */
@@ -21,6 +24,9 @@ const { PATHS, rankPathOf, heldRank, pathValue, earnedRank } = require('./rankPa
 
 // Also SWITCH_WAIT_DAYS in src/hooks/usePathSwitch.js.
 const WAIT_DAYS = 7;
+// How long a request with no posted_at may still be on its way to Discord.
+// Longer than the function can run.
+const SENDING_MS = 60 * 1000;
 const NOTE_LIMIT = 500;
 const EMBED_COLOR = 0xff9800; // the site's orange
 
@@ -65,31 +71,41 @@ function renderPathSwitchAlert({ member, toPath, username, note }) {
   };
 }
 
-/** Record the request, or throw if this character asked for the same path in the last week. */
+/**
+ * Record the request as not posted yet, or throw if this character asked for
+ * the same path in the last week or is asking right now.
+ */
 async function recordRequest({ supabase, womId, userId, toPath, now }) {
-  const alreadyAsked = () =>
-    new SwitchError('You have already asked for this switch. Staff have your request on Discord.', 409);
-  const row = { wom_id: womId, user_id: userId, to_path: toPath, requested_at: new Date(now).toISOString() };
+  const beingSent = () => new SwitchError('This request is already being sent. Check again in a minute.', 409);
+  const row = {
+    wom_id: womId,
+    user_id: userId,
+    to_path: toPath,
+    requested_at: new Date(now).toISOString(),
+    posted_at: null,
+  };
 
   const { data: last, error: readError } = await supabase
     .from('path_switch_requests')
-    .select('user_id, to_path, requested_at')
+    .select('user_id, to_path, requested_at, posted_at')
     .eq('wom_id', womId)
     .maybeSingle();
   if (readError) throw readError;
 
   if (!last) {
     const { error } = await supabase.from('path_switch_requests').insert(row);
-    if (error?.code === '23505') throw alreadyAsked(); // the other half of a double click
+    if (error?.code === '23505') throw beingSent(); // the other half of a double click
     if (error) throw error;
     return row;
   }
 
-  const waiting =
-    last.user_id === userId &&
-    last.to_path === toPath &&
-    now - new Date(last.requested_at).getTime() < WAIT_DAYS * 24 * 60 * 60 * 1000;
-  if (waiting) throw alreadyAsked();
+  if (last.user_id === userId && last.to_path === toPath) {
+    const age = now - new Date(last.requested_at).getTime();
+    if (last.posted_at && age < WAIT_DAYS * 24 * 60 * 60 * 1000) {
+      throw new SwitchError('You have already asked for this switch. Staff have your request on Discord.', 409);
+    }
+    if (!last.posted_at && age < SENDING_MS) throw beingSent();
+  }
 
   // Only if nobody has asked since the read above.
   const { data: updated, error } = await supabase
@@ -99,26 +115,30 @@ async function recordRequest({ supabase, womId, userId, toPath, now }) {
     .eq('requested_at', last.requested_at)
     .select('wom_id');
   if (error) throw error;
-  if (!updated?.length) throw alreadyAsked();
+  if (!updated?.length) throw beingSent();
   return row;
 }
 
-/** Forget a request that was never posted. Tries twice, then logs it. */
+/** Note that Discord has the request, which starts the week's wait. */
+async function markPosted(supabase, row) {
+  const { error } = await supabase
+    .from('path_switch_requests')
+    .update({ posted_at: new Date().toISOString() })
+    .eq('wom_id', row.wom_id)
+    .eq('requested_at', row.requested_at);
+  // Staff have it, so the member is still told it was sent.
+  if (error) console.error(`path switch for ${row.wom_id}: posted, but not marked as posted:`, error.message || error);
+}
+
+/** Forget a request that was not posted, so it can be sent again at once. */
 async function forgetRequest(supabase, row) {
-  let lastError;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const { error } = await supabase
-      .from('path_switch_requests')
-      .delete()
-      .eq('wom_id', row.wom_id)
-      .eq('requested_at', row.requested_at);
-    if (!error) return;
-    lastError = error;
-  }
-  console.error(
-    `path switch for ${row.wom_id}: not posted, and the record could not be removed, so they cannot ask again for ${WAIT_DAYS} days:`,
-    lastError?.message || lastError
-  );
+  const { error } = await supabase
+    .from('path_switch_requests')
+    .delete()
+    .eq('wom_id', row.wom_id)
+    .eq('requested_at', row.requested_at);
+  // It stops counting after SENDING_MS anyway.
+  if (error) console.error(`path switch for ${row.wom_id}: not posted, and not removed:`, error.message || error);
 }
 
 /**
@@ -182,6 +202,7 @@ async function requestPathSwitch({ supabase, authUser, womId, toPath, note, chan
     await forgetRequest(supabase, row);
     throw new SwitchError('Your request did not reach Discord. Try again in a few minutes.', 502);
   }
+  await markPosted(supabase, row);
   return { wom_id: row.wom_id, to_path: row.to_path, requested_at: row.requested_at };
 }
 

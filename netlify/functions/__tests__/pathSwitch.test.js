@@ -8,7 +8,7 @@ const NOW = Date.parse('2027-01-10T12:00:00Z');
 const daysAgo = (n) => new Date(NOW - n * 24 * 60 * 60 * 1000).toISOString();
 
 /** A stand-in for the service-role client. Filters apply for real. */
-function fakeSupabase(tables, { beforeWrite = null, deleteErrors = 0 } = {}) {
+function fakeSupabase(tables, { beforeWrite = null, failOn = null } = {}) {
   const from = (table) => {
     const q = { filters: [], or: null, op: 'select', values: null };
     const matches = () => {
@@ -21,16 +21,13 @@ function fakeSupabase(tables, { beforeWrite = null, deleteErrors = 0 } = {}) {
     };
     const run = () => {
       if (q.op !== 'select') beforeWrite?.(tables);
+      if (q.op === failOn) return { data: null, error: { message: 'connection reset' } };
       if (q.op === 'insert') {
         if (tables[table].some((r) => r.wom_id === q.values.wom_id)) return { data: null, error: { code: '23505' } };
         tables[table].push({ ...q.values });
         return { data: null, error: null };
       }
       if (q.op === 'delete') {
-        if (deleteErrors > 0) {
-          deleteErrors -= 1;
-          return { data: null, error: { message: 'connection reset' } };
-        }
         const gone = matches();
         tables[table] = tables[table].filter((r) => !gone.includes(r));
         return { data: null, error: null };
@@ -101,7 +98,7 @@ describe('requestPathSwitch', () => {
     const request = await ask(tables, { note: 'I mostly boss these days' });
 
     expect(request).toEqual({ wom_id: 7, to_path: 'fighter', requested_at: new Date(NOW).toISOString() });
-    expect(tables.path_switch_requests).toEqual([{ ...request, user_id: 'user-1' }]);
+    expect(tables.path_switch_requests).toEqual([{ ...request, user_id: 'user-1', posted_at: expect.any(String) }]);
     const [channel, message] = postMessage.mock.calls[0];
     expect(channel).toBe('staff-channel');
     expect(message.embeds[0].description).toBe(
@@ -165,11 +162,11 @@ describe('requestPathSwitch', () => {
   it('lets them ask to go back straight after a switch, and a new owner ask afresh', async () => {
     const back = world({
       members: [member({ womrole: 'leader' })],
-      path_switch_requests: [{ wom_id: 7, user_id: 'user-1', to_path: 'fighter', requested_at: daysAgo(1) }],
+      path_switch_requests: [{ wom_id: 7, user_id: 'user-1', to_path: 'fighter', requested_at: daysAgo(1), posted_at: daysAgo(1) }],
     });
     await ask(back, { toPath: 'skiller' });
     const newOwner = world({
-      path_switch_requests: [{ wom_id: 7, user_id: 'user-2', to_path: 'fighter', requested_at: daysAgo(1) }],
+      path_switch_requests: [{ wom_id: 7, user_id: 'user-2', to_path: 'fighter', requested_at: daysAgo(1), posted_at: daysAgo(1) }],
     });
     await ask(newOwner);
     expect(postMessage).toHaveBeenCalledTimes(2);
@@ -198,14 +195,24 @@ describe('requestPathSwitch', () => {
     expect(postMessage).toHaveBeenCalledTimes(2);
   });
 
-  it('tries the clean-up twice, then logs the character', async () => {
-    postMessage.mockRejectedValue(new Error('Missing Access'));
-    const once = world();
-    await expect(ask(once, {}, { deleteErrors: 1 })).rejects.toMatchObject({ statusCode: 502 });
-    expect(once.path_switch_requests).toEqual([]);
-
-    await expect(ask(world(), {}, { deleteErrors: 2 })).rejects.toMatchObject({ statusCode: 502 });
+  it('can be tried again a minute later when a failed post could not be cleaned up', async () => {
+    const tables = world();
+    postMessage.mockRejectedValueOnce(new Error('Missing Access'));
+    await expect(ask(tables, {}, { failOn: 'delete' })).rejects.toMatchObject({ statusCode: 502 });
+    expect(tables.path_switch_requests).toMatchObject([{ wom_id: 7, posted_at: null }]);
     expect(console.error.mock.calls.at(-1)[0]).toContain('path switch for 7');
+
+    // It may still be on its way, so never say that staff have it.
+    await expect(ask(tables, { now: NOW + 59_000 })).rejects.toThrow('already being sent');
+    await ask(tables, { now: NOW + 60_000 });
+    expect(postMessage).toHaveBeenCalledTimes(2);
+    await expect(ask(tables, { now: NOW + 120_000 })).rejects.toThrow('Staff have your request');
+  });
+
+  it('still says it was sent when only marking it as posted fails', async () => {
+    const request = await ask(world(), {}, { failOn: 'update' });
+    expect(request.to_path).toBe('fighter');
+    expect(console.error.mock.calls.at(-1)[0]).toContain('posted, but not marked');
   });
 });
 

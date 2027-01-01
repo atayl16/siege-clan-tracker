@@ -40,7 +40,8 @@ export function usePathSwitch(userId) {
         const { data, error } = await supabase
           .from("path_switch_requests")
           .select("wom_id, to_path, requested_at")
-          .eq("user_id", userId);
+          .eq("user_id", userId)
+          .not("posted_at", "is", null); // one without it never reached Discord
         if (error) throw error;
         // Keep any request sent while this was loading: it is newer.
         if (current) {

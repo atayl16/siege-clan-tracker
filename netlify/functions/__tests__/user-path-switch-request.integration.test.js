@@ -139,15 +139,19 @@ describe.skipIf(!stack)('user-path-switch-request against a real database', () =
     expect(posts).toHaveLength(1);
 
     const mine = await (await table(owner.token)).json();
-    expect(mine).toEqual([expect.objectContaining({ wom_id: CHARACTER, to_path: 'fighter', user_id: owner.id })]);
+    expect(mine).toEqual([
+      expect.objectContaining({ wom_id: CHARACTER, to_path: 'fighter', user_id: owner.id, posted_at: expect.any(String) }),
+    ]);
     expect(await (await table(other.token)).json()).toEqual([]);
     expect((await table(null)).status).toBe(401);
   });
 
   it('replaces a request from over a week ago', async () => {
-    await supabase
+    const asked = '2026-01-01T00:00:00.123456Z';
+    const { error } = await supabase
       .from('path_switch_requests')
-      .insert({ wom_id: CHARACTER, user_id: owner.id, to_path: 'fighter', requested_at: '2026-01-01T00:00:00.123456Z' });
+      .insert({ wom_id: CHARACTER, user_id: owner.id, to_path: 'fighter', requested_at: asked, posted_at: asked });
+    expect(error).toBeNull();
     const res = await ask(owner.token, SWITCH);
     expect(res.statusCode, res.body).toBe(200);
     const rows = await (await table(owner.token)).json();

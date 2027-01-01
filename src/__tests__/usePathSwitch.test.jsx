@@ -2,10 +2,18 @@ import { renderHook, act, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 const from = vi.fn();
+const not = vi.fn();
 let result = { data: [], error: null };
 let session = { access_token: "tok" };
 vi.mock("../supabaseClient", () => {
-  const builder = { select: () => builder, eq: () => Promise.resolve(result) };
+  const builder = {
+    select: () => builder,
+    eq: () => builder,
+    not: (...args) => {
+      not(...args);
+      return Promise.resolve(result);
+    },
+  };
   return {
     supabase: {
       from: (table) => {
@@ -37,6 +45,8 @@ describe("usePathSwitch", () => {
     result = { data: [asked], error: null };
     const { result: hook } = renderHook(() => usePathSwitch("u1"));
     await waitFor(() => expect(hook.current.requests).toEqual([asked]));
+    // Only requests that reached Discord.
+    expect(not).toHaveBeenCalledWith("posted_at", "is", null);
     from.mockClear();
     renderHook(() => usePathSwitch(null));
     expect(from).not.toHaveBeenCalled();
