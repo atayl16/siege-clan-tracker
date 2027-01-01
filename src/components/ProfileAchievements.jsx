@@ -6,11 +6,13 @@ import { timeAgo } from "../utils/dates";
 import { useCharacterActivity } from "../hooks/useRuneProfile";
 import { RUNEPROFILE_URL, RUNEPROFILE_GUIDE_URL } from "../utils/runeProfile";
 import ActivityList from "./ActivityList";
+import FavoriteCard from "./Favorite";
 import "./ProfileAchievements.css";
 
 /**
- * The profile's Achievements tab: milestone tracks for one character at a
- * time, worked out from their Wise Old Man stats (utils/achievements.js).
+ * The profile's Achievements tab, one character at a time: its favorite drop
+ * or milestone, then milestone tracks worked out from its Wise Old Man stats
+ * (utils/achievements.js).
  *
  * Usage-conscious by design. Profile tabs mount only while open, so this
  * fetches nothing until someone opens it. It loads one character at a time,
@@ -22,8 +24,10 @@ import "./ProfileAchievements.css";
  * first BOSSES_SHOWN until asked for the rest.
  *
  * @param {object} props
- * @param {Array<{ womId: number, name: string, isMain: boolean }>} props.characters
- *   the member's claimed characters, main first
+ * @param {Array<{ womId: number, name: string, isMain: boolean, member?: object }>} props.characters
+ *   the member's claimed characters, main first. member: its members row
+ * @param {number|null} [props.pickFavoriteFor] - open on this character, with
+ *   its favorite picker open
  */
 const BOSSES_SHOWN = 10;
 
@@ -33,8 +37,9 @@ const ORDERS = [
   ["alpha", "A to Z"],
 ];
 
-export default function ProfileAchievements({ characters }) {
-  const [selected, setSelected] = useState(characters[0]?.womId ?? null);
+export default function ProfileAchievements({ characters, pickFavoriteFor = null }) {
+  const [selected, setSelected] = useState(pickFavoriteFor ?? characters[0]?.womId ?? null);
+  const [pickFor, setPickFor] = useState(pickFavoriteFor);
   const [order, setOrder] = useState("closest");
   const [sectionKey, setSectionKey] = useState("skills");
   const [allBosses, setAllBosses] = useState(false);
@@ -59,6 +64,7 @@ export default function ProfileAchievements({ characters }) {
                 aria-pressed={c.womId === activeId}
                 onClick={() => {
                   setSelected(c.womId);
+                  setPickFor(null);
                   setAllBosses(false);
                 }}
               >
@@ -80,6 +86,10 @@ export default function ProfileAchievements({ characters }) {
           </p>
         )}
       </div>
+
+      {current?.member && (
+        <FavoriteCard key={activeId} member={current.member} startPicking={pickFor === activeId} />
+      )}
 
       {loading && (
         <div className="ui-loading-container">

@@ -26,6 +26,7 @@ import LoadingIndicator from "../components/ui/LoadingIndicator";
 import RaceCard from "../components/RaceCard";
 import CharacterEventStandings from "../components/CharacterEventStandings";
 import CharacterRank from "../components/CharacterRank";
+import FavoritePin from "../components/FavoritePin";
 import CreateRace from "../components/CreateRace";
 import WeeklyXpLeaderboard, { YourWeeklyXp } from "../components/WeeklyXpLeaderboard";
 import { TitleMarks } from "../components/WeeklyTitles";
@@ -123,6 +124,17 @@ function ProfileContent() {
   const [activeTab, setActiveTab] = useState(() =>
     PROFILE_TABS.includes(searchParams.get("tab")) ? searchParams.get("tab") : "characters"
   );
+  // Set when the side panel's favorite is pressed: the Achievements tab opens
+  // with that character's picker. count opens it again on another press.
+  const [pickFavorite, setPickFavorite] = useState(null);
+  const openTab = (tab) => {
+    setPickFavorite(null);
+    setActiveTab(tab);
+  };
+  const openFavoritePicker = (womId) => {
+    setPickFavorite((last) => ({ womId: Number(womId), count: (last?.count ?? 0) + 1 }));
+    setActiveTab("achievements");
+  };
   const [showCreateRace, setShowCreateRace] = useState(false);
 
   // useRaces returns { races, loading, error, refresh }; the old names here
@@ -328,7 +340,7 @@ function ProfileContent() {
       <div className="profile-main">
       <Tabs
         activeTab={activeTab}
-        onChange={setActiveTab}
+        onChange={openTab}
         className="profile-tabs"
       >
         <Tabs.Tab tabId="characters" label="Characters" icon={<FaUser />}>
@@ -525,9 +537,11 @@ function ProfileContent() {
             />
           ) : (
             <ProfileAchievements
+              key={pickFavorite?.count}
+              pickFavoriteFor={pickFavorite?.womId}
               characters={orderedClaims.map((claim) => {
                 const womId = Number(claim.members?.wom_id ?? claim.wom_id);
-                return { womId, name: claim.members?.name ?? "Unknown", isMain: womId === mainId };
+                return { womId, name: claim.members?.name ?? "Unknown", isMain: womId === mainId, member: claim.members };
               })}
             />
           )}
@@ -583,7 +597,7 @@ function ProfileContent() {
       {/* Side cards, on wide screens only: not rendered at all below
           1100px, so phones fetch nothing for them. */}
       {wideScreen && (
-        <aside className="profile-sidebar" aria-label="This week">
+        <aside className="profile-sidebar" aria-label="At a glance">
           <WeeklyXpLeaderboard
             variant="compact"
             className="profile-xp-week"
@@ -594,6 +608,7 @@ function ProfileContent() {
             held={heldTitles}
           />
           <EventStampCard womIds={orderedClaims.map((c) => c.members?.wom_id ?? c.wom_id)} />
+          <FavoritePin characters={orderedClaims.map((c) => c.members)} onPick={openFavoritePicker} />
         </aside>
       )}
       </div>

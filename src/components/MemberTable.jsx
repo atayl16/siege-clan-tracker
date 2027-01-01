@@ -4,12 +4,14 @@ import {
   getCoreRowModel,
   flexRender,
 } from "@tanstack/react-table";
-import { ClanIcon, GemIcon, AdminIcon, IronmanIcon } from "./RankIcons";
+import { ClanIcon, GemIcon, IronmanIcon, RankIcon } from "./RankIcons";
 import { useMembers } from "../hooks/useMembers"; // Updated to use new hook
 import { useGroup } from "../hooks/useGroup"; // Added to get WOM group data
 import { FaChevronDown, FaChevronUp } from "react-icons/fa";
 import { TitleBadges } from "./WeeklyTitles";
 import { useTitleHolders } from "../hooks/useWeeklyTitles";
+import { FavoriteBox, FavoriteDetails } from "./Favorite";
+import { useFavorites } from "../hooks/useFavorites";
 import { formatDate } from "../utils/dates";
 import { formatNumber } from "../utils/numbers";
 import "./MemberTable.css";
@@ -174,6 +176,8 @@ export default function MemberTable({ filteredMembers = null }) {
   const { groupData, loading: groupLoading } = useGroup(); // Use the new hook for WOM group data
   const [expandedRow, setExpandedRow] = useState(null);
   const { byMember: titleHolders } = useTitleHolders();
+  // Loaded when the first row is opened.
+  const { favoriteOf } = useFavorites(expandedRow !== null);
 
   const members = filteredMembers || allMembers;
 
@@ -281,41 +285,13 @@ export default function MemberTable({ filteredMembers = null }) {
         cell: ({ row }) => {
           // Get ironman type from member data
           const ironmanType = getIronmanType(row.original);
-          const womRole = (row.original.womrole || "").toLowerCase().trim();
-  
-          // Get the clan rank icon
-          // Check for admin rank - try to match with normalized versions
-          const normalizedRole = womRole.replace(/_/g, " ");
-          let adminRank = null;
-          
-          if (normalizedRole.includes("owner") && !normalizedRole.includes("deputy")) {
-            adminRank = "Owner";
-          } else if (normalizedRole.includes("deputy owner") || normalizedRole.includes("deputy_owner")) {
-            adminRank = "Deputy Owner";
-          } else if (normalizedRole.includes("general")) {
-            adminRank = "General";
-          } else if (normalizedRole.includes("captain")) {
-            adminRank = "Captain";
-          } else if (normalizedRole.includes("pvm organizer") || normalizedRole.includes("pvm_organizer")) {
-            adminRank = "PvM Organizer";
-          }
-  
-          // Check for skiller/fighter ranks
-          const matchedSkillerRank = SKILLER_RANK_NAMES.find((name) =>
-            womRole.includes(name.toLowerCase())
-          );
-          const matchedFighterRank = FIGHTER_RANK_NAMES.find((name) =>
-            womRole.includes(name.toLowerCase())
-          );
-  
+
           return (
             <div className="ui-cell-content ui-name-cell">
               <div className="ui-name-content">
                 {/* Rank icon on the left */}
                 <div className="ui-rank-icon-left">
-                  {adminRank && <AdminIcon title={adminRank} />}
-                  {matchedSkillerRank && <GemIcon gemType={matchedSkillerRank} />}
-                  {matchedFighterRank && <ClanIcon name={matchedFighterRank} />}
+                  <RankIcon womrole={row.original.womrole} />
                 </div>
                 
                 {/* Username in the middle */}
@@ -435,6 +411,11 @@ export default function MemberTable({ filteredMembers = null }) {
                 <tr className="ui-table-expanded-row">
                   <td colSpan={columns.length}>
                     <div className="ui-expanded-content">
+                      {favoriteOf(row.original.wom_id) && (
+                        <FavoriteBox>
+                          <FavoriteDetails favorite={favoriteOf(row.original.wom_id)} />
+                        </FavoriteBox>
+                      )}
                       <div className="ui-details-grid">
                         <div className="ui-detail-item">
                           <span className="ui-detail-label">Clan XP</span>

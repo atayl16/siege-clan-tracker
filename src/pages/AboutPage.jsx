@@ -181,7 +181,8 @@ export default function AboutPage() {
           </li>
           <li>
             <strong>Your activity</strong>: characters you claim and the note you add to a claim, your goals and races,
-            the character you picked as your main, and when you last asked to switch a character&apos;s rank path.
+            the character you picked as your main, a favorite drop or milestone for each character with any date or kill
+            count you add, and when you last asked to switch a character&apos;s rank path.
           </li>
           <li>
             <strong>Clan history</strong>: each member&apos;s name, rank, join date, Siege Score, competition placings
@@ -191,8 +192,8 @@ export default function AboutPage() {
 
         <h4>Public and Private</h4>
         <p>
-          Anyone can view the member list, leaderboards, competition results, achievements, and goals or races marked
-          public. Passwords, claim notes and private goals stay hidden. Staff review claim requests, and each new
+          Anyone can view the member list, leaderboards, competition results, achievements, favorites, and goals or races
+          marked public. Passwords, claim notes and private goals stay hidden. Staff review claim requests, and each new
           request is posted in a Discord channel only staff can read. Requests to switch rank path are posted there
           too, with the note you add.
         </p>

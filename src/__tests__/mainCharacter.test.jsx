@@ -54,6 +54,13 @@ const useUserGoals = vi.fn(() => ({ userGoals: mockGoals }));
 vi.mock("../hooks/useUserGoals", () => ({ useUserGoals: (...args) => useUserGoals(...args) }));
 vi.mock("../components/YourTitleRaces", () => ({ default: () => <section data-testid="title-races" /> }));
 vi.mock("../components/EventStampCard", () => ({ default: () => <section data-testid="stamps" /> }));
+vi.mock("../components/FavoritePin", () => ({
+  default: ({ characters, onPick }) => (
+    <button type="button" data-testid="favorite" onClick={() => onPick(characters.at(-1).wom_id)}>
+      Change favorite
+    </button>
+  ),
+}));
 vi.mock("../components/WeeklyXpLeaderboard", () => ({
   default: (props) => <div data-testid="xp-week" className={props.className} />,
   YourWeeklyXp: () => null,
@@ -169,8 +176,8 @@ describe("ProfilePage main character", () => {
     fireEvent.click(screen.getByRole("button", { name: /Achievements/ }));
     expect(achievementsMounts).toHaveBeenCalled();
     expect(achievementsMounts.mock.calls.at(-1)[0].characters).toEqual([
-      { womId: 2, name: "Wrenfield", isMain: true },
-      { womId: 1, name: "Oldalt", isMain: false },
+      { womId: 2, name: "Wrenfield", isMain: true, member: mockClaims[1].members },
+      { womId: 1, name: "Oldalt", isMain: false, member: mockClaims[0].members },
     ]);
   });
 
@@ -224,7 +231,22 @@ describe("ProfilePage main character", () => {
     expect(container.querySelector(".profile-sidebar [data-testid=xp-week]")).not.toBeNull();
     expect(container.querySelector(".profile-sidebar [data-testid=title-races]")).not.toBeNull();
     expect(container.querySelector(".profile-sidebar [data-testid=stamps]")).not.toBeNull();
+    expect(container.querySelector(".profile-sidebar").lastElementChild).toHaveAttribute("data-testid", "favorite");
     expect(container.querySelector(".profile-header [data-testid=xp-week]")).toBeNull();
+    delete window.matchMedia;
+  });
+
+  it("opens the Achievements tab on the favorite's character, picking, until a tab is opened", () => {
+    screenWidth(true);
+    mockClaims = [claim(1, "Oldalt", true), claim(2, "Wrenfield", false)];
+    renderPage();
+    const lastAsked = () => achievementsMounts.mock.calls.at(-1)[0].pickFavoriteFor;
+    fireEvent.click(screen.getByTestId("favorite"));
+    expect(screen.getByRole("button", { name: "Achievements" })).toHaveClass("ui-tab-active");
+    expect(lastAsked()).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Goals" }));
+    fireEvent.click(screen.getByRole("button", { name: "Achievements" }));
+    expect(lastAsked()).toBeUndefined();
     delete window.matchMedia;
   });
 

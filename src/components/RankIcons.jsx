@@ -1,4 +1,5 @@
 import React from "react";
+import { SKILLER_RANK_NAMES, FIGHTER_RANK_NAMES } from "../utils/rankUtils";
 // Clan icon imports
 import mentorIcon from "../assets/images/Clan_icon_-_Mentor.png";
 import prefectIcon from "../assets/images/Clan_icon_-_Prefect.png";
@@ -163,5 +164,23 @@ export const IronmanIcon = ({ type, ...props }) => {
       height={16}
       {...props}
     />
+  );
+};
+
+/** The icon for a clan role as Wise Old Man names it: "ruby", "deputy_owner". */
+export const RankIcon = ({ womrole }) => {
+  const role = (womrole || "").toLowerCase().trim().replace(/_/g, " ");
+  // Deputy Owner before Owner, whose name it contains.
+  const adminRank = ["Deputy Owner", "Owner", "General", "Captain", "PvM Organizer"].find((name) =>
+    role.includes(name.toLowerCase())
+  );
+  const skillerRank = SKILLER_RANK_NAMES.find((name) => role.includes(name.toLowerCase()));
+  const fighterRank = FIGHTER_RANK_NAMES.find((name) => role.includes(name.toLowerCase()));
+  return (
+    <>
+      {adminRank && <AdminIcon title={adminRank} />}
+      {skillerRank && <GemIcon gemType={skillerRank} />}
+      {fighterRank && <ClanIcon name={fighterRank} />}
+    </>
   );
 };

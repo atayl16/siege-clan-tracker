@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
-const { fetchPlayer } = require('../utils/womPlayers.cjs');
+const { fetchPlayer, fetchAchievements } = require('../utils/womPlayers.cjs');
 
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, body: null });
 const snapshot = (xp) => ({ skills: { sailing: { experience: xp } } });
@@ -44,5 +44,30 @@ describe('fetchPlayer', () => {
   it('returns no data for a player WOM does not know', async () => {
     const fetchImpl = fakeWom({});
     await expect(fetchPlayer(7, { fetchImpl, force: true })).resolves.toEqual({ data: null, updated: false });
+  });
+});
+
+describe('a key WOM rejects', () => {
+  const sent = (fetchImpl) => fetchImpl.mock.calls.map(([, { headers }]) => headers['x-api-key'] ?? null);
+  const answer = (url) => json(url.endsWith('/achievements') ? [{ name: '99 Sailing' }] : { id: 7, username: 'moonfern' });
+
+  it('is left out on a second try, for each request', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetchImpl = vi.fn(async (url, { headers }) => (headers['x-api-key'] ? json({}, 403) : answer(url)));
+    await expect(fetchAchievements(7, { apiKey: 'bad', fetchImpl })).resolves.toEqual([{ name: '99 Sailing' }]);
+    expect(sent(fetchImpl)).toEqual(['bad', null, 'bad', null]);
+    vi.restoreAllMocks();
+  });
+
+  it('is asked again only once, and only after a 403', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const refused = vi.fn(async () => json({}, 403));
+    await expect(fetchAchievements(7, { apiKey: 'bad', fetchImpl: refused })).resolves.toBeNull();
+    expect(sent(refused)).toEqual(['bad', null]);
+
+    const limited = vi.fn(async () => json({}, 429));
+    await expect(fetchAchievements(7, { apiKey: 'good', fetchImpl: limited })).resolves.toBeNull();
+    expect(sent(limited)).toEqual(['good']);
+    vi.restoreAllMocks();
   });
 });

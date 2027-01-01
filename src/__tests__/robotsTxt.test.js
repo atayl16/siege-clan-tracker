@@ -59,6 +59,8 @@ describe("robots.txt", () => {
     "/api/wom-player?id=123",
     "/api/wom-player-timeline?id=123&period=year",
     "/api/runeprofile-activity?username=someone",
+    "/api/runeprofile-drops?username=someone",
+    "/api/wom-player-achievements?id=123",
     "/.netlify/functions/admin-update-member",
     "/admin",
     "/profile",

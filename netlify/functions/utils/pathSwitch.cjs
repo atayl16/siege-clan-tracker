@@ -21,6 +21,7 @@
 
 const { escapeMarkdown, quoteNote } = require('./claimRequestAlert.cjs');
 const { PATHS, rankPathOf, heldRank, pathValue, earnedRank } = require('./rankPaths.cjs');
+const { ownedCharacter } = require('./ownedCharacter.cjs');
 
 // Also SWITCH_WAIT_DAYS in src/hooks/usePathSwitch.js.
 const WAIT_DAYS = 7;
@@ -160,32 +161,14 @@ async function requestPathSwitch({ supabase, authUser, womId, toPath, note, chan
   const text = typeof note === 'string' ? note.trim() : '';
   if (text.length > NOTE_LIMIT) throw new SwitchError(`Keep your note to ${NOTE_LIMIT} characters.`, 400);
 
-  // Accounts are created with users.id = auth user id; supabase_auth_id
-  // covers accounts linked afterwards.
-  const { data: users, error: userError } = await supabase
-    .from('users')
-    .select('id, username')
-    .or(`id.eq.${authUser.id},supabase_auth_id.eq.${authUser.id}`)
-    .limit(1);
-  if (userError) throw userError;
-  const user = users?.[0];
-
-  const { data: member, error: memberError } = await supabase
-    .from('members')
-    .select('wom_id, name, womrole, current_lvl, current_xp, first_xp, ehb, left_date, claimed_by')
-    .eq('wom_id', id)
-    .maybeSingle();
-  if (memberError) throw memberError;
-
-  const { data: claims, error: claimError } = await supabase
-    .from('player_claims')
-    .select('user_id')
-    .eq('wom_id', id);
-  if (claimError) throw claimError;
-
-  // A claim is a player_claims row or members.claimed_by, as in get_user_claims().
-  const owns = user && member && (member.claimed_by === user.id || claims.some((c) => c.user_id === user.id));
-  if (!owns) throw new SwitchError('That is not one of your characters.', 404);
+  const owned = await ownedCharacter({
+    supabase,
+    authUser,
+    womId: id,
+    columns: 'wom_id, name, womrole, current_lvl, current_xp, first_xp, ehb, left_date',
+  });
+  if (!owned) throw new SwitchError('That is not one of your characters.', 404);
+  const { user, member } = owned;
   if (member.left_date) throw new SwitchError(`${member.name} is not in the clan at the moment.`, 409);
 
   const fromPath = rankPathOf(member.womrole);
