@@ -147,6 +147,88 @@ export const calculateAppropriateRank = (member) => {
   return appropriateRank;
 };
 
+// Every skill at 99: what the Maxed rank is given for.
+export const MAX_TOTAL_LEVEL = 2376;
+
+/**
+ * The two paths a member can rank up on, by the names the Clan Ranks table
+ * uses. Ranks from both are worked out on the server too, for the staff
+ * channel: netlify/functions/utils/rankPaths.cjs, kept the same by a test.
+ */
+export const RANK_PATHS = {
+  skiller: { label: "Skiller Path", names: SKILLER_RANK_NAMES },
+  fighter: { label: "Combat Path", names: FIGHTER_RANK_NAMES },
+};
+
+export const otherPath = (path) => (path === "skiller" ? "fighter" : "skiller");
+
+/** "skiller", "fighter", or null for a role on neither path, such as general. */
+export const rankPathOf = (womrole) => {
+  const role = String(womrole || "").toLowerCase();
+  return (
+    Object.keys(RANK_PATHS).find((path) => RANK_PATHS[path].names.some((name) => role.includes(name.toLowerCase()))) ??
+    null
+  );
+};
+
+// Each path's ranks in order, with what each is earned by and from how much.
+const LADDERS = {
+  skiller: SKILLER_RANKS.map(({ name, range }) =>
+    range ? { name, unit: "clan XP", at: range[0] } : { name, unit: "total level", at: MAX_TOTAL_LEVEL }
+  ),
+  fighter: FIGHTER_RANKS.map(({ name, range }) => ({ name, unit: "EHB", at: range[0] })),
+};
+
+/**
+ * Where a member stands on a path: their own, or the one they might switch to.
+ *
+ * On their own path `rank` is the rank they hold, and `earned` a higher one
+ * they have reached but not been given yet. Ranks only go up (see
+ * rankPromotionFor), so the next rank is always above the one they hold. On
+ * the other path `rank` is the one they would start at.
+ *
+ * @param {object} member - womrole, current_xp, first_xp, current_lvl, ehb
+ * @param {"skiller" | "fighter"} path
+ * @returns {{
+ *   rank: string,
+ *   earned: string | null,
+ *   next: { rank: string, unit: string, value: number, at: number, remaining: number, percent: number } | null
+ * }} next is null at the top of the path
+ */
+export const standingOnPath = (member, path) => {
+  const ladder = LADDERS[path];
+  const values = {
+    "clan XP": Math.max(0, safeParseInt(member?.current_xp) - safeParseInt(member?.first_xp)),
+    "total level": safeParseInt(member?.current_lvl),
+    EHB: Math.max(0, Number(member?.ehb) || 0),
+  };
+
+  const role = String(member?.womrole || "").toLowerCase();
+  const held = rankPathOf(role) === path ? ladder.findIndex((rank) => role.includes(rank.name.toLowerCase())) : -1;
+  const earned = ladder.reduce((best, rank, i) => (values[rank.unit] >= rank.at ? i : best), 0);
+  const top = Math.max(held, earned);
+
+  const target = ladder[top + 1];
+  let next = null;
+  if (target) {
+    const value = values[target.unit];
+    next = {
+      rank: target.name,
+      unit: target.unit,
+      value,
+      at: target.at,
+      remaining: target.at - value,
+      percent: (value / target.at) * 100,
+    };
+  }
+
+  return {
+    rank: ladder[held === -1 ? earned : held].name,
+    earned: held !== -1 && earned > held ? ladder[earned].name : null,
+    next,
+  };
+};
+
 /**
  * The rank a member should be moved UP to, or null when there is none.
  *

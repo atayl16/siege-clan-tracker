@@ -36,6 +36,14 @@ function escapeMarkdown(text) {
     .replace(/^([#-])/, '\\$1');
 }
 
+/** A member's note as Discord quote lines, cut short when long. [] for none. */
+function quoteNote(message) {
+  const note = String(message ?? '').trim();
+  if (!note) return [];
+  const clipped = note.length > MESSAGE_LIMIT ? `${note.slice(0, MESSAGE_LIMIT)}…` : note;
+  return clipped.split(/\r?\n/).map((line) => `> ${escapeMarkdown(line)}`);
+}
+
 /**
  * @param {object} args
  * @param {{ rsn: string, message?: string|null }} args.request
@@ -46,11 +54,8 @@ function renderClaimRequestAlert({ request, username }) {
   const who = username ? `**${escapeMarkdown(username)}**` : 'A member';
   const lines = [`${who} wants to claim **${escapeMarkdown(request.rsn)}**.`];
 
-  const note = String(request.message ?? '').trim();
-  if (note) {
-    const clipped = note.length > MESSAGE_LIMIT ? `${note.slice(0, MESSAGE_LIMIT)}…` : note;
-    lines.push('', ...clipped.split(/\r?\n/).map((line) => `> ${escapeMarkdown(line)}`));
-  }
+  const quoted = quoteNote(request.message);
+  if (quoted.length) lines.push('', ...quoted);
 
   return {
     embeds: [{ color: EMBED_COLOR, title: 'New claim request', description: lines.join('\n') }],
@@ -143,4 +148,4 @@ async function alertClaimRequest({ supabase, authUser, requestId, channelId, pos
   return { notified: true };
 }
 
-module.exports = { alertClaimRequest, renderClaimRequestAlert, escapeMarkdown, AlertError, ADMIN_URL };
+module.exports = { alertClaimRequest, renderClaimRequestAlert, escapeMarkdown, quoteNote, AlertError, ADMIN_URL };

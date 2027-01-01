@@ -236,6 +236,17 @@ describe("ProfilePage main character", () => {
     delete window.matchMedia;
   });
 
+  it("shows each character its own clan rank", () => {
+    const withRank = (c, womrole, ehb) => ({ ...c, members: { ...c.members, womrole, ehb, current_xp: 0, first_xp: 0 } });
+    mockClaims = [withRank(claim(1, "Oldalt", true), "opal", 320), withRank(claim(2, "Wrenfield", false), "prefect", 120)];
+    renderPage();
+    const rank = () => within(screen.getByRole("region", { name: "Clan Rank" }));
+    expect(rank().getByText("180 to go")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("group", { name: "Character" })).getByRole("button", { name: "Oldalt" }));
+    expect(rank().getByText("3,000,000 to go")).toBeInTheDocument();
+    expect(rank().getByText("320 EHB, 180 to Supervisor")).toBeInTheDocument();
+  });
+
   it("opens the tab a link names", () => {
     mockClaims = [claim(2, "Wrenfield", false)];
     render(

@@ -5,6 +5,7 @@
  *   - a claim request (netlify/functions/utils/claimRequestAlert.cjs)
  *   - a RuneWatch alert (scripts/sync-tasks/runewatch-check.cjs)
  *   - a rank-up alert (scripts/sync-tasks/rank-up-alerts.cjs)
+ *   - a rank path switch request (netlify/functions/utils/pathSwitch.cjs)
  *
  * Made-up names only. Touches no database.
  *
@@ -16,6 +17,7 @@ const { postMessage } = require('../comp-polls/discord.cjs');
 const { renderClaimRequestAlert } = require('../../netlify/functions/utils/claimRequestAlert.cjs');
 const { renderRunewatchAlert } = require('./runewatch-check.cjs');
 const { renderRankUpAlert } = require('./rank-up-alerts.cjs');
+const { renderPathSwitchAlert } = require('../../netlify/functions/utils/pathSwitch.cjs');
 
 async function main() {
   const channelId = process.env.DISCORD_TEST_CHANNEL_ID;
@@ -36,7 +38,16 @@ async function main() {
       { name: 'Test Skiller', from: 'ruby', to: 'diamond', type: 'skiller', stat: '41.2M clan XP' },
     ])
   );
-  console.log(`Posted a sample claim request, RuneWatch and rank-up alert to ${channelId}`);
+  await postMessage(
+    channelId,
+    renderPathSwitchAlert({
+      member: { name: 'Test Main', womrole: 'ruby', current_lvl: 1950, current_xp: 65100000, first_xp: 40000000, ehb: 312.4 },
+      toPath: 'fighter',
+      username: 'test_user',
+      note: 'I mostly boss these days.',
+    })
+  );
+  console.log(`Posted a sample claim request, RuneWatch, rank-up and path switch alert to ${channelId}`);
 }
 
 main().catch((error) => {
