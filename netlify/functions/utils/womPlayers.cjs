@@ -60,6 +60,24 @@ async function fetchPlayer(
 }
 
 /**
+ * Every milestone WOM has recorded for a player (99s, kill counts, ...), or
+ * null when WOM cannot be reached. Looked up by id first: usernames change,
+ * ids do not.
+ *
+ * @returns {Promise<Array<{ name: string, metric: string, measure: string, createdAt: string }>|null>}
+ */
+async function fetchAchievements(womId, { apiKey, fetchImpl = globalThis.fetch, timeoutMs = 3500 } = {}) {
+  const player = await womRequest(fetchImpl, `${WOM_API_BASE}/players/id/${womId}`, { apiKey, timeoutMs });
+  if (!player?.username) return null;
+  const achievements = await womRequest(
+    fetchImpl,
+    `${WOM_API_BASE}/players/${encodeURIComponent(player.username)}/achievements`,
+    { apiKey, timeoutMs }
+  );
+  return Array.isArray(achievements) ? achievements : null;
+}
+
+/**
  * Latest snapshot data for several players, a few at a time.
  *
  * @param {number[]} womIds
@@ -86,4 +104,4 @@ async function fetchSnapshots(
   return snapshots;
 }
 
-module.exports = { WOM_API_BASE, fetchPlayer, fetchSnapshots };
+module.exports = { WOM_API_BASE, fetchPlayer, fetchAchievements, fetchSnapshots };

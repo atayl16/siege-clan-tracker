@@ -7,7 +7,9 @@ import Card from "../components/ui/Card";
 import SearchInput from "../components/ui/SearchInput";
 import Tabs from "../components/ui/Tabs";
 import ActivityList from "../components/ActivityList";
+import ClanFavorites from "../components/ClanFavorites";
 import { useClanActivity } from "../hooks/useRuneProfile";
+import { useTabParam } from "../hooks/useTabParam";
 import { RUNEPROFILE_URL, RUNEPROFILE_GUIDE_URL, describeActivity } from "../utils/runeProfile";
 import { formatDate, formatDay } from "../utils/dates";
 import "./AchievementsPage.css";
@@ -186,12 +188,16 @@ function ClanActivity() {
   );
 }
 
+// Tab ids a link can open with ?tab=, e.g. /achievements?tab=favorites.
+const ACHIEVEMENTS_TABS = ["milestones", "activity", "favorites"];
+
 /**
- * Two tabs: Milestones (Wise Old Man) and Clan activity (RuneProfile). Only
- * the open tab is mounted, so each source is fetched only when looked at.
+ * Three tabs: Milestones (Wise Old Man), Clan activity (RuneProfile) and
+ * members' favorites. Only the open tab is mounted, so each source is fetched
+ * only when looked at.
  */
 export default function AchievementsPage() {
-  const [tab, setTab] = useState("milestones");
+  const [tab, setTab] = useTabParam(ACHIEVEMENTS_TABS);
   return (
     <div className="ui-page-container">
       <Tabs
@@ -205,6 +211,9 @@ export default function AchievementsPage() {
         </Tabs.Tab>
         <Tabs.Tab tabId="activity" label="Clan Activity">
           <ClanActivity />
+        </Tabs.Tab>
+        <Tabs.Tab tabId="favorites" label="Favorites">
+          <ClanFavorites />
         </Tabs.Tab>
       </Tabs>
     </div>

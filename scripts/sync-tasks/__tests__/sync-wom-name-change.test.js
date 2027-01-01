@@ -47,18 +47,23 @@ function query(table) {
     const hits = all.filter((r) => filters.every(([col, value]) => [value].flat().includes(r[col])));
     if (action === 'update' && failWrite === table) return { data: null, error: { message: 'write failed' } };
     if (action === 'delete') {
-      const isLinked = (r) => Object.values(linked).some((t) => t.some((l) => l.wom_id === r.wom_id));
+      // member_favorites goes with its member (ON DELETE CASCADE); the rest block the delete.
+      const isLinked = (r) =>
+        Object.entries(linked).some(([name, t]) => name !== 'member_favorites' && t.some((l) => l.wom_id === r.wom_id));
       if (table === 'members' && (failDelete || hits.some(isLinked))) {
         return { data: null, error: { message: 'still referenced by player_claims' } };
       }
       hits.forEach((r) => all.splice(all.indexOf(r), 1));
+      if (table === 'members') {
+        linked.member_favorites = linked.member_favorites.filter((f) => !hits.some((r) => r.wom_id === f.wom_id));
+      }
     }
     if (action === 'update') {
       if (table === 'members' && hits.length && rows.some((r) => r.wom_id === values.wom_id && !hits.includes(r))) {
         return { data: null, error: { message: 'duplicate key value violates members_pkey' } };
       }
-      if (table === 'player_claims' && hits.length && all.some((r) => r.wom_id === values.wom_id && !hits.includes(r))) {
-        return { data: null, error: { code: '23505', message: 'duplicate key value violates player_claims_one_owner' } };
+      if (['player_claims', 'member_favorites'].includes(table) && hits.length && all.some((r) => r.wom_id === values.wom_id && !hits.includes(r))) {
+        return { data: null, error: { code: '23505', message: `duplicate key value in ${table}` } };
       }
       hits.forEach((r) => Object.assign(r, values));
     }
@@ -138,7 +143,7 @@ beforeEach(() => {
   rpc.mockClear();
   failDelete = false;
   failWrite = null;
-  linked = { player_claims: [], claim_codes: [], claim_requests: [], user_goals: [] };
+  linked = { player_claims: [], claim_codes: [], claim_requests: [], user_goals: [], member_favorites: [] };
   beforeScoreWrite = null;
   beforeClaimMove = null;
   nameChanges = [pending()];
@@ -265,6 +270,7 @@ describe('once WOM approves it', () => {
         claim_codes: [{ id: 'b', wom_id: NEW }],
         claim_requests: [{ id: 'c', wom_id: NEW }],
         user_goals: [{ id: 'd', wom_id: NEW }, { id: 'e', wom_id: 1 }],
+        member_favorites: [{ title: 'Twisted bow', wom_id: NEW }],
       };
       const result = await sync();
       expect(result.errors).toBe(0);
@@ -275,7 +281,26 @@ describe('once WOM approves it', () => {
         claim_codes: [{ id: 'b', wom_id: OLD }],
         claim_requests: [{ id: 'c', wom_id: OLD }],
         user_goals: [{ id: 'd', wom_id: OLD }, { id: 'e', wom_id: 1 }],
+        member_favorites: [{ title: 'Twisted bow', wom_id: OLD }],
       });
+    });
+
+    it('keeps the favorite the kept record already has', async () => {
+      linked.player_claims = [claim('a', 'me', NEW)];
+      linked.member_favorites = [{ title: 'Kept', wom_id: OLD }, { title: 'Duplicate', wom_id: NEW }];
+      expect((await sync()).errors).toBe(0);
+      expect(linked.member_favorites).toEqual([{ title: 'Kept', wom_id: OLD }]);
+    });
+
+    it('moves nothing twice and deletes nothing while the favorite cannot be moved', async () => {
+      linked.player_claims = [claim('a', 'me', NEW)];
+      linked.member_favorites = [{ title: 'Twisted bow', wom_id: NEW }];
+      failWrite = 'member_favorites';
+      expect((await sync()).errors).toBe(1);
+      expect(find(NEW)).toBeDefined();
+      failWrite = null;
+      expect((await sync()).errors).toBe(0);
+      expect(linked.member_favorites).toEqual([{ title: 'Twisted bow', wom_id: OLD }]);
     });
 
     it('drops the second claim when the same person claimed both', async () => {

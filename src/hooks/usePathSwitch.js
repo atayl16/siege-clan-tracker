@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "../supabaseClient";
+import { postAsMember } from "../utils/postAsMember";
 
 // How long before the same switch can be asked for again. Also WAIT_DAYS in
 // netlify/functions/utils/pathSwitch.cjs, which enforces it.
@@ -62,25 +63,13 @@ export function usePathSwitch(userId) {
 
   /** Ask staff for a switch. Throws an Error whose message can be shown. */
   const requestSwitch = useCallback(async ({ womId, toPath, note }) => {
-    const { data } = await supabase.auth.getSession();
-    const token = data?.session?.access_token;
-    if (!token) throw new Error("Your session has expired. Sign in again.");
-
-    let response;
-    try {
-      response = await fetch("/.netlify/functions/user-path-switch-request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ womId, toPath, note }),
-      });
-    } catch {
-      throw new Error("Could not send your request. Check your connection and try again.");
-    }
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok || !body.request) {
-      throw new Error(body.error || "Could not send your request. Try again later.");
-    }
-    setRequests((all) => [...all.filter((r) => Number(r.wom_id) !== Number(womId)), body.request]);
+    const request = await postAsMember(
+      "user-path-switch-request",
+      { womId, toPath, note },
+      "request",
+      "Could not send your request"
+    );
+    setRequests((all) => [...all.filter((r) => Number(r.wom_id) !== Number(womId)), request]);
   }, []);
 
   return { requests, requestSwitch };

@@ -26,6 +26,7 @@ import LoadingIndicator from "../components/ui/LoadingIndicator";
 import RaceCard from "../components/RaceCard";
 import CharacterEventStandings from "../components/CharacterEventStandings";
 import CharacterRank from "../components/CharacterRank";
+import FavoriteCard from "../components/Favorite";
 import CreateRace from "../components/CreateRace";
 import WeeklyXpLeaderboard, { YourWeeklyXp } from "../components/WeeklyXpLeaderboard";
 import { TitleMarks } from "../components/WeeklyTitles";
@@ -432,6 +433,8 @@ function ProfileContent() {
                         value={claim.members.siege_score || 0}
                       />
                     </StatGroup>
+
+                    <FavoriteCard key={`favorite-${claim.wom_id}`} member={claim.members} />
 
                     <SiegeScoreBreakdown
                       key={claim.members.wom_id}

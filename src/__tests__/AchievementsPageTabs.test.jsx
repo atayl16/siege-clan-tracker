@@ -1,6 +1,7 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("../hooks/useGroupAchievements", () => ({
@@ -15,13 +16,22 @@ const useClanActivity = vi.fn(() => ({
   error: null,
 }));
 vi.mock("../hooks/useRuneProfile", () => ({ useClanActivity: (...args) => useClanActivity(...args) }));
+const useFavorites = vi.fn(() => ({ favorites: [], loading: false, error: null }));
+vi.mock("../hooks/useFavorites", () => ({ useFavorites: (...args) => useFavorites(...args) }));
 
 import AchievementsPage from "../pages/AchievementsPage";
+
+const open = (path = "/achievements") =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <AchievementsPage />
+    </MemoryRouter>
+  );
 
 describe("Achievements page tabs", () => {
   it("opens on Milestones and loads clan activity only when its tab is opened", async () => {
     useClanActivity.mockClear();
-    render(<AchievementsPage />);
+    open();
     expect(screen.getByRole("heading", { name: "Clan Achievements" })).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Search achievements or players...")).toBeInTheDocument();
     expect(useClanActivity).not.toHaveBeenCalled();
@@ -32,7 +42,7 @@ describe("Achievements page tabs", () => {
   });
 
   it("searches clan activity by player or by what happened", async () => {
-    render(<AchievementsPage />);
+    open();
     await userEvent.click(screen.getByRole("button", { name: "Clan Activity" }));
     await userEvent.type(screen.getByPlaceholderText(/Search drops, quests or players/), "quest");
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
@@ -40,10 +50,20 @@ describe("Achievements page tabs", () => {
   });
 
   it("clears the search with its clear button", async () => {
-    render(<AchievementsPage />);
+    open();
     await userEvent.click(screen.getByRole("button", { name: "Clan Activity" }));
     await userEvent.type(screen.getByPlaceholderText(/Search drops, quests or players/), "quest");
     await userEvent.click(screen.getByRole("button", { name: /clear/i }));
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("opens the Favorites tab from a link, and loads favorites only there", async () => {
+    useFavorites.mockClear();
+    const { unmount } = open();
+    expect(useFavorites).not.toHaveBeenCalled();
+    unmount();
+    open("/achievements?tab=favorites");
+    expect(screen.getByPlaceholderText("Search favorites or players...")).toBeInTheDocument();
+    expect(screen.getByText("No favorites yet.")).toBeInTheDocument();
   });
 });

@@ -121,7 +121,7 @@ async function addSiegeScore(db, womId, points) {
 
 /**
  * Point everything tied to a duplicate record at the record that is kept: its
- * claim, and the claim code, claim requests and goals that go with it. The
+ * claim, and the claim code, claim requests, goals and favorite that go with it. The
  * database will not delete a member these still point at. Safe to repeat.
  *
  * @returns {Promise<boolean>} false, with nothing changed, if two different
@@ -166,6 +166,13 @@ async function moveClaim(db, fromId, toId) {
   for (const table of ['claim_codes', 'claim_requests', 'user_goals']) {
     const { error } = await db.from(table).update({ wom_id: toId }).eq('wom_id', fromId);
     if (error) throw new Error(`${table}: ${error.message}`);
+  }
+  // Deleting the duplicate would take its favorite with it. One favorite per
+  // character: if the kept record has its own (23505), that one stays. The
+  // other two codes mean the table is not there yet.
+  const { error: favoriteError } = await db.from('member_favorites').update({ wom_id: toId }).eq('wom_id', fromId);
+  if (favoriteError && !['23505', '42P01', 'PGRST205'].includes(favoriteError.code)) {
+    throw new Error(`member_favorites: ${favoriteError.message}`);
   }
   return true;
 }
